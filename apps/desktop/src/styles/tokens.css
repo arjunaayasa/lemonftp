@@ -1246,7 +1246,7 @@
 
 .ai-preset-chip:hover {
   color: var(--text-primary);
-  border-color: var(--border-strong);
+  border-color: var(--border-control);
 }
 
 .ai-preset-chip.is-active {
@@ -1323,6 +1323,7 @@
 }
 
 .ai-msg {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1335,7 +1336,7 @@
 }
 
 .ai-msg.is-user {
-  border-color: var(--border-strong);
+  border-color: var(--border-control);
   background-color: var(--bg-shell);
 }
 
@@ -1387,15 +1388,24 @@
 }
 
 .ai-md-list {
+  display: block;
   margin: 0;
   padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  list-style-type: disc;
+  list-style-position: outside;
+}
+
+.ai-md-list.is-ordered {
+  list-style-type: decimal;
 }
 
 .ai-md-list li {
-  line-height: 1.45;
+  display: list-item;
+  line-height: 1.5;
+}
+
+.ai-md-list li + li {
+  margin-top: 5px;
 }
 
 .ai-md-quote {
@@ -1486,18 +1496,24 @@
 }
 
 .ai-path-link {
-  display: inline;
-  padding: 1px 5px;
+  display: inline-block;
+  appearance: none;
+  max-width: 100%;
+  margin: 1px 0;
+  padding: 1px 6px;
   border-radius: 4px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-subtle);
   background-color: var(--bg-shell);
   color: var(--accent-text);
   font-size: 0.74rem;
   line-height: 1.4;
+  vertical-align: baseline;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   cursor: pointer;
-  word-break: break-all;
-  transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .ai-path-link:hover {
@@ -1514,6 +1530,7 @@
 
 .ai-tool-path-btn {
   display: inline-block;
+  align-self: flex-start;
   max-width: 100%;
   font-size: 0.72rem;
 }
@@ -1623,6 +1640,7 @@
 }
 
 .ai-approval-card {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 7px;
