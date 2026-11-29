@@ -5,6 +5,7 @@ import {
   type AiProviderPreset,
   type AiWorkspaceSnapshot,
 } from "../lib/aiTools";
+import { renderMarkdown } from "../lib/markdown";
 import type { AiConfig, AiProvider, AiToolCall, SaveAiConfigInput } from "../types/lemon";
 import {
   AssistantIcon,
@@ -59,36 +60,6 @@ function detectPresetId(provider: AiProvider, baseUrl: string): string {
       normalized.startsWith(p.base_url.replace(/\/+$/, "").toLowerCase()),
   );
   return matched ? matched.id : "custom";
-}
-
-function renderFormattedText(text: string) {
-  const segments = text.split(/(```[\s\S]*?```)/g);
-  return segments.map((seg, idx) => {
-    if (seg.startsWith("```") && seg.endsWith("```")) {
-      const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\n/, "");
-      return (
-        <pre key={idx} className="ai-code-block font-mono-tech">
-          {inner}
-        </pre>
-      );
-    }
-    const inlineParts = seg.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
-    return (
-      <span key={idx} className="ai-text-chunk">
-        {inlineParts.map((part, pIdx) =>
-          part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-            <code key={pIdx} className="ai-inline-code font-mono-tech">
-              {part.slice(1, -1)}
-            </code>
-          ) : part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
-            <strong key={pIdx}>{part.slice(2, -2)}</strong>
-          ) : (
-            <span key={pIdx}>{part}</span>
-          ),
-        )}
-      </span>
-    );
-  });
 }
 
 export function AiAssistantPanel({
@@ -569,7 +540,9 @@ export function AiAssistantPanel({
                   ) : null}
 
                   {msg.content ? (
-                    <div className="ai-msg-body">{renderFormattedText(msg.content)}</div>
+                    <div className="ai-msg-body">
+                      {msg.role === "assistant" ? renderMarkdown(msg.content) : msg.content}
+                    </div>
                   ) : null}
                 </div>
               ))

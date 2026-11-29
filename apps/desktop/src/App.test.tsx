@@ -625,4 +625,54 @@ describe("LemonFTP modern workstation", () => {
 
     aiSpy.mockRestore();
   });
+
+  it("renders AI Markdown headings, tables, lists, bold, italic, and code blocks cleanly", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /Toggle AI Assistant/i }));
+    await user.click(screen.getByRole("button", { name: /Open AI Settings/i }));
+    await user.type(screen.getByLabelText(/API Key \(OS Keychain\)/i), "sk-md-test");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    const mdReply = [
+      "## Hasil Perbandingan",
+      "",
+      "Status: **tidak identik** (*perbedaan normal*) pada `.gitconfig`.",
+      "",
+      "| File | Status |",
+      "|---|---|",
+      "| .npmrc | newer_local |",
+      "",
+      "### Catatan",
+      "- Cek `backup.dump` terlebih dahulu",
+      "",
+      "```bash",
+      "ls -la /root",
+      "```",
+    ].join("\n");
+
+    const aiSpy = vi.spyOn(backend, "aiChatTurn").mockResolvedValueOnce({
+      content: mdReply,
+      tool_calls: [],
+      finish_reason: "stop",
+      model: "gpt-4.1-mini",
+    });
+
+    const promptInput = await screen.findByLabelText(/Ask AI Assistant/i);
+    await user.type(promptInput, "Bandingkan folder{enter}");
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Hasil Perbandingan" })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("heading", { name: "Catatan" })).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText("newer_local")).toBeInTheDocument();
+    expect(screen.getByText("tidak identik").tagName).toBe("STRONG");
+    expect(screen.getByText("perbedaan normal").tagName).toBe("EM");
+    expect(screen.getByText(".gitconfig").tagName).toBe("CODE");
+    expect(screen.getByText("ls -la /root").tagName).toBe("PRE");
+
+    aiSpy.mockRestore();
+  });
 });
