@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { backend, isTauriRuntime } from "./lib/backend";
+import {
+  AI_TOOL_DEFINITIONS,
+  buildAiSystemPrompt,
+  isMutatingAiTool,
+  type AiWorkspaceSnapshot,
+} from "./lib/aiTools";
 import { formatBytes, joinLocalPath, joinRemotePath } from "./lib/format";
 import type {
+  AiChatMessage,
+  AiConfig,
+  AiToolCall,
   Bookmark,
   ConflictMode,
   ConflictPolicy,
@@ -15,8 +24,15 @@ import type {
   ProtocolLogEntry,
   QueueSnapshot,
   RemoteEntry,
+  SaveAiConfigInput,
   SiteProfile,
 } from "./types/lemon";
+import {
+  AiAssistantPanel,
+  type AiToolExecutionRecord,
+  type AiUiMessage,
+  type PendingAiApproval,
+} from "./components/AiAssistantPanel";
 import { BottomDrawer, type DrawerTab, type TerminalEntry } from "./components/BottomDrawer";
 import { ChmodModal } from "./components/ChmodModal";
 import { CodeEditorView, type EditorDocument } from "./components/CodeEditorView";
@@ -25,6 +41,7 @@ import { ConflictModal, type ConflictPromptItem } from "./components/ConflictMod
 import { FileZillaImportModal } from "./components/FileZillaImportModal";
 import { HostKeyModal } from "./components/HostKeyModal";
 import {
+  AssistantIcon,
   CloseIcon,
   CodeIcon,
   ColumnsIcon,
@@ -258,6 +275,18 @@ export function App() {
   const [quickconnectOpenMobile, setQuickconnectOpenMobile] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectedItem, setInspectedItem] = useState<InspectedItem | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiConfig>({
+    provider: "openai_compatible",
+    base_url: "https://api.openai.com/v1",
+    model: "gpt-4.1-mini",
+    temperature: 0.2,
+    auto_approve_mutations: false,
+    has_api_key: false,
+  });
+  const [aiUiMessages, setAiUiMessages] = useState<AiUiMessage[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [pendingAiApproval, setPendingAiApproval] = useState<PendingAiApproval | null>(null);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [siteManagerOpen, setSiteManagerOpen] = useState(false);
@@ -320,12 +349,31 @@ export function App() {
   const lastConnectInputRef = useRef<Map<string, ConnectSessionInput>>(new Map());
   const remoteNavSeqRef = useRef<Map<string, number>>(new Map());
   const syncGuardRef = useRef(false);
+  const aiHistoryRef = useRef<AiChatMessage[]>([]);
+  const aiRunTokenRef = useRef(0);
   const previewMode = !isTauriRuntime();
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? tabs[0],
     [tabs, activeTabId],
   );
+
+  const liveStateRef = useRef({
+    activeTab,
+    localCurrentPath,
+    inspectedItem,
+    editorDocs,
+    aiConfig,
+    conflictMode,
+  });
+  liveStateRef.current = {
+    activeTab,
+    localCurrentPath,
+    inspectedItem,
+    editorDocs,
+    aiConfig,
+    conflictMode,
+  };
 
   const announce = useCallback((message: string) => {
     setAnnouncement("");
@@ -357,6 +405,12 @@ export function App() {
   useEffect(() => {
     void refreshVaultData();
     void refreshQueueAndLogs();
+    void backend
+      .aiGetConfig()
+      .then(setAiConfig)
+      .catch(() => {
+        // Keep default AI config if storage is unavailable.
+      });
   }, [refreshVaultData, refreshQueueAndLogs]);
 
   useEffect(() => {
@@ -443,6 +497,17 @@ export function App() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
+      } else if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === "a"
+      ) {
+        event.preventDefault();
+        setAiOpen((prev) => {
+          const next = !prev;
+          if (next) setInspectorOpen(false);
+          return next;
+        });
       } else if ((event.ctrlKey || event.metaKey) && event.key === "`") {
         event.preventDefault();
         setDrawerExpanded((prev) => {
@@ -1460,6 +1525,618 @@ export function App() {
     });
   }
 
+  function getAiWorkspaceSnapshot(): AiWorkspaceSnapshot {
+    const live = liveStateRef.current;
+    const remote = live.activeTab.remoteState;
+    return {
+      connected: remote.status === "connected",
+      protocol: live.activeTab.quickconnect.protocol,
+      remoteTarget: remote.status === "connected" ? remote.target : null,
+      remoteCwd: remote.status === "connected" ? remote.cwd : null,
+      localCwd: live.localCurrentPath,
+      selectedItem: live.inspectedItem
+        ? {
+            source: live.inspectedItem.source,
+            path: live.inspectedItem.entry.path,
+            kind: live.inspectedItem.entry.kind,
+          }
+        : null,
+      openEditorPaths: live.editorDocs.map((d) => ({ source: d.source, path: d.path })),
+    };
+  }
+
+  function resolveAiLocalPath(rawPath: string): string {
+    const trimmed = rawPath.trim();
+    const base = liveStateRef.current.localCurrentPath;
+    if (!trimmed) return base;
+    if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith("/") || trimmed.startsWith("\\\\")) {
+      return trimmed;
+    }
+    return base ? joinLocalPath(base, trimmed) : trimmed;
+  }
+
+  function resolveAiRemotePath(rawPath: string): string {
+    const remote = liveStateRef.current.activeTab.remoteState;
+    const cwd = remote.status === "connected" ? remote.cwd : "/";
+    const trimmed = rawPath.trim();
+    if (!trimmed) return cwd;
+    return resolveRemoteCliPath(cwd, trimmed);
+  }
+
+  function syncOpenEditorAfterAiWrite(
+    source: "remote" | "local",
+    path: string,
+    nextContent: string,
+    writtenBytes: number,
+  ) {
+    setEditorDocs((prev) =>
+      prev.map((d) =>
+        d.source === source && d.path === path
+          ? {
+              ...d,
+              content: nextContent,
+              savedContent: nextContent,
+              size: writtenBytes,
+              savedMessage: `Updated by AI (${formatBytes(writtenBytes)})`,
+              error: null,
+            }
+          : d,
+      ),
+    );
+  }
+
+  async function executeAiTool(call: AiToolCall): Promise<string> {
+    const args = call.arguments ?? {};
+    const strArg = (key: string) => (typeof args[key] === "string" ? args[key].trim() : "");
+    const live = liveStateRef.current;
+    const remote = live.activeTab.remoteState;
+
+    const requireRemote = () => {
+      if (remote.status !== "connected") {
+        throw new Error("No active remote server connection. Ask the user to connect first.");
+      }
+      return remote;
+    };
+
+    switch (call.name) {
+      case "get_workspace_context": {
+        return JSON.stringify(getAiWorkspaceSnapshot(), null, 2);
+      }
+
+      case "list_remote_dir": {
+        const conn = requireRemote();
+        const target = strArg("path") ? resolveAiRemotePath(strArg("path")) : conn.cwd;
+        const entries = await backend.listRemoteDir(conn.sessionId, target);
+        const capped = entries.slice(0, 150).map((e) => ({
+          name: e.name,
+          kind: e.kind,
+          size: e.size,
+          path: e.path,
+          mode: e.mode,
+        }));
+        return JSON.stringify(
+          { path: target, total: entries.length, truncated: entries.length > 150, entries: capped },
+          null,
+          2,
+        );
+      }
+
+      case "read_remote_file": {
+        const conn = requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        const file = await backend.readRemoteFile(conn.sessionId, target);
+        if (file.is_binary) {
+          return JSON.stringify({ path: target, is_binary: true, size: file.size });
+        }
+        const MAX_CHARS = 40_000;
+        const truncated = file.content.length > MAX_CHARS;
+        return JSON.stringify({
+          path: target,
+          size: file.size,
+          truncated,
+          content: truncated ? `${file.content.slice(0, MAX_CHARS)}\n[truncated]` : file.content,
+        });
+      }
+
+      case "list_local_dir": {
+        const target = strArg("path") ? resolveAiLocalPath(strArg("path")) : live.localCurrentPath;
+        const listing = await backend.listLocalDir(target);
+        const capped = listing.entries.slice(0, 150).map((e) => ({
+          name: e.name,
+          kind: e.kind,
+          size: e.size,
+          path: e.path,
+        }));
+        return JSON.stringify(
+          {
+            current_path: listing.current_path,
+            parent_path: listing.parent_path,
+            total: listing.entries.length,
+            truncated: listing.entries.length > 150,
+            entries: capped,
+          },
+          null,
+          2,
+        );
+      }
+
+      case "read_local_file": {
+        const target = resolveAiLocalPath(strArg("path"));
+        const file = await backend.readLocalFile(target);
+        if (file.is_binary) {
+          return JSON.stringify({ path: target, is_binary: true, size: file.size });
+        }
+        const MAX_CHARS = 40_000;
+        const truncated = file.content.length > MAX_CHARS;
+        return JSON.stringify({
+          path: target,
+          size: file.size,
+          truncated,
+          content: truncated ? `${file.content.slice(0, MAX_CHARS)}\n[truncated]` : file.content,
+        });
+      }
+
+      case "compare_directories": {
+        const conn = requireRemote();
+        const localDir = strArg("local_dir")
+          ? resolveAiLocalPath(strArg("local_dir"))
+          : live.localCurrentPath;
+        const remoteDir = strArg("remote_dir") ? resolveAiRemotePath(strArg("remote_dir")) : conn.cwd;
+        const diffs = await backend.compareDirectories(conn.sessionId, localDir, remoteDir);
+        return JSON.stringify({ local_dir: localDir, remote_dir: remoteDir, diffs }, null, 2);
+      }
+
+      case "navigate_remote": {
+        requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        const ok = await handleNavigateRemote(target, { skipSync: true });
+        if (!ok) throw new Error(`Failed to navigate remote pane to ${target}`);
+        return JSON.stringify({ ok: true, remote_cwd: target });
+      }
+
+      case "navigate_local": {
+        const target = resolveAiLocalPath(strArg("path"));
+        await backend.listLocalDir(target);
+        setLocalNavRequest(target);
+        return JSON.stringify({ ok: true, local_cwd: target });
+      }
+
+      case "open_in_editor": {
+        const scope = strArg("scope");
+        const rawPath = strArg("path");
+        if (scope === "remote") {
+          requireRemote();
+          const target = resolveAiRemotePath(rawPath);
+          const name = target.split("/").filter(Boolean).pop() ?? target;
+          await handleOpenRemoteEditor({
+            name,
+            path: target,
+            kind: "file",
+            size: 0,
+            modified_unix: null,
+            mode: null,
+            owner: null,
+            link_target: null,
+          });
+          return JSON.stringify({ ok: true, opened: `remote:${target}` });
+        }
+        const target = resolveAiLocalPath(rawPath);
+        const name = target.split(/[\\/]/).filter(Boolean).pop() ?? target;
+        await handleOpenLocalEditor({ path: target, name, size: 0, kind: "file" });
+        return JSON.stringify({ ok: true, opened: `local:${target}` });
+      }
+
+      case "patch_remote_file": {
+        const conn = requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        const find = typeof args.find === "string" ? args.find : "";
+        const replace = typeof args.replace === "string" ? args.replace : "";
+        const replaceAll = Boolean(args.replace_all);
+        if (!find) throw new Error("patch_remote_file requires non-empty find text.");
+        const loaded = await backend.readRemoteFile(conn.sessionId, target);
+        if (loaded.is_binary) throw new Error("Cannot patch binary remote file.");
+        if (!loaded.content.includes(find)) {
+          throw new Error(`Exact text not found in ${target}. Read the file again before patching.`);
+        }
+        const updated = replaceAll
+          ? loaded.content.split(find).join(replace)
+          : loaded.content.replace(find, () => replace);
+        const written = await backend.writeRemoteFile(conn.sessionId, target, updated);
+        syncOpenEditorAfterAiWrite("remote", target, updated, written);
+        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await refreshQueueAndLogs();
+        announce(`AI edited remote file ${target}.`);
+        return JSON.stringify({ ok: true, path: target, bytes_written: written });
+      }
+
+      case "write_remote_file": {
+        const conn = requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        const content = typeof args.content === "string" ? args.content : "";
+        const written = await backend.writeRemoteFile(conn.sessionId, target, content);
+        syncOpenEditorAfterAiWrite("remote", target, content, written);
+        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await refreshQueueAndLogs();
+        announce(`AI wrote remote file ${target}.`);
+        return JSON.stringify({ ok: true, path: target, bytes_written: written });
+      }
+
+      case "patch_local_file": {
+        const target = resolveAiLocalPath(strArg("path"));
+        const find = typeof args.find === "string" ? args.find : "";
+        const replace = typeof args.replace === "string" ? args.replace : "";
+        const replaceAll = Boolean(args.replace_all);
+        if (!find) throw new Error("patch_local_file requires non-empty find text.");
+        const loaded = await backend.readLocalFile(target);
+        if (loaded.is_binary) throw new Error("Cannot patch binary local file.");
+        if (!loaded.content.includes(find)) {
+          throw new Error(`Exact text not found in ${target}. Read the file again before patching.`);
+        }
+        const updated = replaceAll
+          ? loaded.content.split(find).join(replace)
+          : loaded.content.replace(find, () => replace);
+        const written = await backend.writeLocalFile(target, updated);
+        syncOpenEditorAfterAiWrite("local", target, updated, written);
+        setLocalRefreshTick((t) => t + 1);
+        await refreshQueueAndLogs();
+        announce(`AI edited local file ${target}.`);
+        return JSON.stringify({ ok: true, path: target, bytes_written: written });
+      }
+
+      case "write_local_file": {
+        const target = resolveAiLocalPath(strArg("path"));
+        const content = typeof args.content === "string" ? args.content : "";
+        const written = await backend.writeLocalFile(target, content);
+        syncOpenEditorAfterAiWrite("local", target, content, written);
+        setLocalRefreshTick((t) => t + 1);
+        await refreshQueueAndLogs();
+        announce(`AI wrote local file ${target}.`);
+        return JSON.stringify({ ok: true, path: target, bytes_written: written });
+      }
+
+      case "move_remote": {
+        const conn = requireRemote();
+        const fromPath = resolveAiRemotePath(strArg("from_path"));
+        const toPath = resolveAiRemotePath(strArg("to_path"));
+        await backend.remoteRename(conn.sessionId, fromPath, toPath);
+        const nextName = toPath.split("/").filter(Boolean).pop() ?? toPath;
+        setEditorDocs((prev) =>
+          prev.map((d) =>
+            d.source === "remote" && d.path === fromPath
+              ? { ...d, path: toPath, name: nextName }
+              : d,
+          ),
+        );
+        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await refreshQueueAndLogs();
+        announce(`AI moved ${fromPath} to ${toPath}.`);
+        return JSON.stringify({ ok: true, from_path: fromPath, to_path: toPath });
+      }
+
+      case "move_local": {
+        const fromPath = resolveAiLocalPath(strArg("from_path"));
+        const toPath = resolveAiLocalPath(strArg("to_path"));
+        const finalPath = await backend.localMove(fromPath, toPath);
+        setLocalRefreshTick((t) => t + 1);
+        await refreshQueueAndLogs();
+        announce(`AI moved local item to ${finalPath}.`);
+        return JSON.stringify({ ok: true, from_path: fromPath, to_path: finalPath });
+      }
+
+      case "create_remote_folder": {
+        const conn = requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        await backend.remoteMkdir(conn.sessionId, target);
+        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await refreshQueueAndLogs();
+        announce(`AI created remote folder ${target}.`);
+        return JSON.stringify({ ok: true, path: target });
+      }
+
+      case "create_local_folder": {
+        const parentDir = strArg("parent_dir")
+          ? resolveAiLocalPath(strArg("parent_dir"))
+          : live.localCurrentPath;
+        const name = strArg("name");
+        const created = await backend.localMkdir(parentDir, name);
+        setLocalRefreshTick((t) => t + 1);
+        await refreshQueueAndLogs();
+        announce(`AI created local folder ${name}.`);
+        return JSON.stringify({ ok: true, path: created });
+      }
+
+      case "delete_remote": {
+        const conn = requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        await backend.remoteDelete(conn.sessionId, target, Boolean(args.is_dir));
+        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await refreshQueueAndLogs();
+        announce(`AI deleted remote item ${target}.`);
+        return JSON.stringify({ ok: true, deleted: target });
+      }
+
+      case "delete_local": {
+        const target = resolveAiLocalPath(strArg("path"));
+        const permanent = Boolean(args.permanent);
+        await backend.localDelete(target, permanent);
+        setLocalRefreshTick((t) => t + 1);
+        await refreshQueueAndLogs();
+        announce(
+          permanent ? `AI permanently deleted ${target}.` : `AI moved ${target} to Recycle Bin.`,
+        );
+        return JSON.stringify({ ok: true, deleted: target, permanent });
+      }
+
+      case "upload_file": {
+        const conn = requireRemote();
+        const localPath = resolveAiLocalPath(strArg("local_path"));
+        const fileName = localPath.split(/[\\/]/).filter(Boolean).pop() ?? "file";
+        const remotePath = strArg("remote_path")
+          ? resolveAiRemotePath(strArg("remote_path"))
+          : joinRemotePath(conn.cwd, fileName);
+        const preview = await backend.readLocalPreview(localPath).catch(() => null);
+        const policy: ConflictPolicy =
+          live.conflictMode === "ask" ? "overwrite_if_newer" : live.conflictMode;
+        const job = await backend.queueEnqueue(conn.sessionId, {
+          site_id: live.activeTab.siteId ?? live.activeTab.title,
+          direction: "upload",
+          local_path: localPath,
+          remote_path: remotePath,
+          total_bytes: preview?.size ?? 0,
+          conflict_policy: policy,
+        });
+        setDrawerExpanded(true);
+        setDrawerTab("queue");
+        await refreshQueueAndLogs();
+        return JSON.stringify({ ok: true, job_id: job.id, local_path: localPath, remote_path: remotePath });
+      }
+
+      case "download_file": {
+        const conn = requireRemote();
+        const remotePath = resolveAiRemotePath(strArg("remote_path"));
+        const fileName = remotePath.split("/").filter(Boolean).pop() ?? "file";
+        const localPath = strArg("local_path")
+          ? resolveAiLocalPath(strArg("local_path"))
+          : joinLocalPath(live.localCurrentPath, fileName);
+        const policy: ConflictPolicy =
+          live.conflictMode === "ask" ? "overwrite_if_newer" : live.conflictMode;
+        const job = await backend.queueEnqueue(conn.sessionId, {
+          site_id: live.activeTab.siteId ?? live.activeTab.title,
+          direction: "download",
+          local_path: localPath,
+          remote_path: remotePath,
+          total_bytes: 0,
+          conflict_policy: policy,
+        });
+        setDrawerExpanded(true);
+        setDrawerTab("queue");
+        await refreshQueueAndLogs();
+        return JSON.stringify({ ok: true, job_id: job.id, remote_path: remotePath, local_path: localPath });
+      }
+
+      case "chmod_remote": {
+        const conn = requireRemote();
+        const target = resolveAiRemotePath(strArg("path"));
+        const octalRaw = strArg("mode_octal").replace(/^0o/i, "");
+        const mode = Number.parseInt(octalRaw, 8);
+        if (!Number.isInteger(mode) || mode < 0 || mode > 0o7777) {
+          throw new Error(`Invalid octal permission mode: "${strArg("mode_octal")}"`);
+        }
+        await backend.remoteChmod(conn.sessionId, target, mode);
+        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await refreshQueueAndLogs();
+        announce(`AI updated permissions on ${target} to ${octalRaw}.`);
+        return JSON.stringify({ ok: true, path: target, mode_octal: octalRaw });
+      }
+
+      case "run_remote_command": {
+        const conn = requireRemote();
+        if (live.activeTab.quickconnect.protocol !== "sftp") {
+          throw new Error("Remote shell execution requires an SFTP (SSH) session.");
+        }
+        const command = strArg("command");
+        const cwd = strArg("cwd") ? resolveAiRemotePath(strArg("cwd")) : conn.cwd;
+        const res = await backend.remoteExec(conn.sessionId, command, cwd);
+        return JSON.stringify({
+          exit_code: res.exit_code,
+          stdout: res.stdout.slice(0, 12_000),
+          stderr: res.stderr.slice(0, 4_000),
+        });
+      }
+
+      default:
+        throw new Error(`Unknown AI tool: ${call.name}`);
+    }
+  }
+
+  function requestAiApproval(call: AiToolCall): Promise<"approve" | "approve_all" | "reject"> {
+    return new Promise((resolve) => {
+      setPendingAiApproval({ call, resolve });
+    });
+  }
+
+  async function handleSaveAiConfig(input: SaveAiConfigInput) {
+    const saved = await backend.aiSaveConfig(input);
+    setAiConfig(saved);
+    await refreshQueueAndLogs();
+    announce(`Saved AI settings (${saved.model}).`);
+  }
+
+  function handleStopAiRun() {
+    aiRunTokenRef.current += 1;
+    if (pendingAiApproval) {
+      const resolver = pendingAiApproval.resolve;
+      setPendingAiApproval(null);
+      resolver("reject");
+    }
+    setAiBusy(false);
+    announce("Stopped AI Assistant run.");
+  }
+
+  function handleClearAiChat() {
+    aiRunTokenRef.current += 1;
+    aiHistoryRef.current = [];
+    setAiUiMessages([]);
+    setPendingAiApproval(null);
+    setAiBusy(false);
+  }
+
+  async function handleSendAiMessage(prompt: string) {
+    const runToken = aiRunTokenRef.current + 1;
+    aiRunTokenRef.current = runToken;
+    setAiBusy(true);
+
+    const userMsgId = `ai-u-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+    setAiUiMessages((prev) => [...prev, { id: userMsgId, role: "user", content: prompt }]);
+    aiHistoryRef.current = [...aiHistoryRef.current, { role: "user", content: prompt }];
+
+    let approveAllThisRun = liveStateRef.current.aiConfig.auto_approve_mutations;
+    const MAX_AGENT_STEPS = 8;
+
+    try {
+      for (let step = 0; step < MAX_AGENT_STEPS; step += 1) {
+        if (aiRunTokenRef.current !== runToken) break;
+
+        const systemMsg: AiChatMessage = {
+          role: "system",
+          content: buildAiSystemPrompt(getAiWorkspaceSnapshot()),
+        };
+
+        const response = await backend.aiChatTurn(
+          [systemMsg, ...aiHistoryRef.current.slice(-24)],
+          AI_TOOL_DEFINITIONS,
+        );
+        if (aiRunTokenRef.current !== runToken) break;
+
+        const assistantMsgId = `ai-a-${Date.now()}-${step}-${Math.random().toString(16).slice(2, 6)}`;
+        const initialToolRecords: AiToolExecutionRecord[] = response.tool_calls.map((tc) => ({
+          id: `${assistantMsgId}-${tc.id}`,
+          call: tc,
+          status: "running",
+          result: "",
+        }));
+
+        setAiUiMessages((prev) => [
+          ...prev,
+          {
+            id: assistantMsgId,
+            role: "assistant",
+            content: response.content,
+            tools: initialToolRecords.length > 0 ? initialToolRecords : undefined,
+          },
+        ]);
+
+        aiHistoryRef.current = [
+          ...aiHistoryRef.current,
+          {
+            role: "assistant",
+            content: response.content,
+            tool_calls: response.tool_calls,
+          },
+        ];
+
+        if (response.tool_calls.length === 0) {
+          break;
+        }
+
+        const updateToolRecord = (
+          recordId: string,
+          status: AiToolExecutionRecord["status"],
+          result: string,
+        ) => {
+          setAiUiMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId && m.tools
+                ? {
+                    ...m,
+                    tools: m.tools.map((t) =>
+                      t.id === recordId ? { ...t, status, result } : t,
+                    ),
+                  }
+                : m,
+            ),
+          );
+        };
+
+        for (let idx = 0; idx < response.tool_calls.length; idx += 1) {
+          if (aiRunTokenRef.current !== runToken) break;
+          const tc = response.tool_calls[idx];
+          const recordId = initialToolRecords[idx].id;
+
+          if (isMutatingAiTool(tc.name) && !approveAllThisRun) {
+            const decision = await requestAiApproval(tc);
+            setPendingAiApproval(null);
+            if (aiRunTokenRef.current !== runToken) break;
+            if (decision === "approve_all") {
+              approveAllThisRun = true;
+            } else if (decision === "reject") {
+              const rejectMsg = JSON.stringify({
+                status: "rejected_by_user",
+                message: "User declined this action.",
+              });
+              updateToolRecord(recordId, "rejected", rejectMsg);
+              aiHistoryRef.current = [
+                ...aiHistoryRef.current,
+                {
+                  role: "tool",
+                  content: rejectMsg,
+                  tool_call_id: tc.id,
+                  tool_name: tc.name,
+                },
+              ];
+              continue;
+            }
+          }
+
+          try {
+            const output = await executeAiTool(tc);
+            updateToolRecord(recordId, "done", output);
+            aiHistoryRef.current = [
+              ...aiHistoryRef.current,
+              {
+                role: "tool",
+                content: output,
+                tool_call_id: tc.id,
+                tool_name: tc.name,
+              },
+            ];
+          } catch (toolErr) {
+            const errText = toolErr instanceof Error ? toolErr.message : String(toolErr);
+            const errPayload = JSON.stringify({ error: errText });
+            updateToolRecord(recordId, "error", errText);
+            aiHistoryRef.current = [
+              ...aiHistoryRef.current,
+              {
+                role: "tool",
+                content: errPayload,
+                tool_call_id: tc.id,
+                tool_name: tc.name,
+              },
+            ];
+          }
+        }
+      }
+    } catch (err) {
+      if (aiRunTokenRef.current === runToken) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setAiUiMessages((prev) => [
+          ...prev,
+          {
+            id: `ai-err-${Date.now()}`,
+            role: "error",
+            content: msg,
+          },
+        ]);
+        announce(`AI Assistant error: ${msg}`);
+      }
+    } finally {
+      if (aiRunTokenRef.current === runToken) {
+        setAiBusy(false);
+        setPendingAiApproval(null);
+      }
+    }
+  }
+
   function startSplitterDrag(startX: number) {
     const container = workspaceRef.current;
     if (!container) return;
@@ -1600,6 +2277,18 @@ export function App() {
         label: editorViewOpen ? "Return to File Browser" : "Open Code Editor",
         action: () => setEditorViewOpen((prev) => !prev),
       },
+      {
+        id: "cmd-toggle-ai",
+        category: "Assistant",
+        label: aiOpen ? "Close AI Assistant (BYOK)" : "Open AI Assistant (BYOK)",
+        shortcut: "Ctrl+Shift+A",
+        action: () =>
+          setAiOpen((prev) => {
+            const next = !prev;
+            if (next) setInspectorOpen(false);
+            return next;
+          }),
+      },
     ];
 
     const siteCmds: PaletteCommand[] = sites.map((site) => ({
@@ -1611,7 +2300,7 @@ export function App() {
 
     return [...base, ...siteCmds];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, layoutMode, inspectorOpen, compareEnabled, syncBrowsing, editorViewOpen, sites, openAndFocusTerminal]);
+  }, [theme, layoutMode, inspectorOpen, compareEnabled, syncBrowsing, editorViewOpen, aiOpen, sites, openAndFocusTerminal]);
 
   const connectionState =
     activeTab.remoteState.status === "connected"
@@ -1818,9 +2507,32 @@ export function App() {
               aria-pressed={inspectorOpen}
               title="File inspector"
               aria-label="Toggle file inspector"
-              onClick={() => setInspectorOpen((p) => !p)}
+              onClick={() =>
+                setInspectorOpen((prev) => {
+                  const next = !prev;
+                  if (next) setAiOpen(false);
+                  return next;
+                })
+              }
             >
               <InspectorIcon />
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost ${aiOpen ? "btn-active-toggle" : ""}`}
+              aria-pressed={aiOpen}
+              title="AI Assistant BYOK (Ctrl+Shift+A)"
+              aria-label="Toggle AI Assistant"
+              onClick={() =>
+                setAiOpen((prev) => {
+                  const next = !prev;
+                  if (next) setInspectorOpen(false);
+                  return next;
+                })
+              }
+            >
+              <AssistantIcon />
             </button>
 
             <button
@@ -2295,6 +3007,21 @@ export function App() {
                 />
               </>
             )}
+
+            <AiAssistantPanel
+              open={aiOpen}
+              config={aiConfig}
+              workspace={getAiWorkspaceSnapshot()}
+              messages={aiUiMessages}
+              busy={aiBusy}
+              pendingApproval={pendingAiApproval}
+              onClose={() => setAiOpen(false)}
+              onSaveConfig={handleSaveAiConfig}
+              onTestConnection={() => backend.aiTestConnection()}
+              onSendMessage={handleSendAiMessage}
+              onStopRun={handleStopAiRun}
+              onClearChat={handleClearAiChat}
+            />
           </div>
 
           <BottomDrawer

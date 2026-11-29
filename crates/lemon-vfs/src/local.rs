@@ -318,6 +318,38 @@ pub fn local_rename(from: &str, new_name: &str) -> Result<String, VfsError> {
     Ok(target.to_string_lossy().into_owned())
 }
 
+pub fn local_move(from: &str, to: &str) -> Result<String, VfsError> {
+    let source = Path::new(from);
+    if !source.exists() && fs::symlink_metadata(source).is_err() {
+        return Err(VfsError::NotFound(from.to_string()));
+    }
+    let raw_target = Path::new(to);
+    let target = if raw_target.is_dir() {
+        let name = source.file_name().ok_or_else(|| {
+            VfsError::InvalidInput("cannot determine source filename for move".to_string())
+        })?;
+        raw_target.join(name)
+    } else {
+        raw_target.to_path_buf()
+    };
+
+    if target == source {
+        return Ok(target.to_string_lossy().into_owned());
+    }
+    if target.exists() || fs::symlink_metadata(&target).is_ok() {
+        return Err(VfsError::AlreadyExists(
+            target.to_string_lossy().into_owned(),
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            fs::create_dir_all(parent).map_err(|err| map_fs_error(parent, err))?;
+        }
+    }
+    fs::rename(source, &target).map_err(|err| map_fs_error(&target, err))?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
 pub fn local_trash(path: &str) -> Result<(), VfsError> {
     let target = Path::new(path);
     if !target.exists() && fs::symlink_metadata(target).is_err() {
@@ -419,6 +451,10 @@ mod tests {
 
         let renamed = local_rename(&folder, "gamma").expect("rename");
         assert!(Path::new(&renamed).is_dir());
+
+        let moved = local_move(&file_path.to_string_lossy(), &renamed).expect("move into dir");
+        assert!(Path::new(&moved).is_file());
+        assert!(!file_path.exists());
 
         local_remove(&renamed).expect("remove dir");
         assert!(!Path::new(&renamed).exists());

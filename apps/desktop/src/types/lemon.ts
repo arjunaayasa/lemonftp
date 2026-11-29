@@ -241,3 +241,50 @@ export interface ProtocolLogEntry {
   level: LogLevel;
   message: string;
 }
+
+export type AiProvider = "openai_compatible" | "anthropic" | "gemini";
+
+export interface AiConfig {
+  provider: AiProvider;
+  base_url: string;
+  model: string;
+  temperature: number;
+  auto_approve_mutations: boolean;
+  has_api_key: boolean;
+}
+
+export interface SaveAiConfigInput {
+  provider: AiProvider;
+  base_url: string;
+  model: string;
+  temperature?: number;
+  auto_approve_mutations: boolean;
+  api_key: string | null;
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface AiChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  tool_calls?: AiToolCall[];
+  tool_call_id?: string | null;
+  tool_name?: string | null;
+}
+
+export interface AiToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface AiChatTurnResponse {
+  content: string;
+  tool_calls: AiToolCall[];
+  finish_reason: string | null;
+  model: string | null;
+}

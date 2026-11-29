@@ -486,4 +486,121 @@ describe("LemonFTP modern workstation", () => {
       expect(screen.getAllByText(/README\.md/i).length).toBeGreaterThan(0);
     });
   });
+
+  it("configures BYOK AI Assistant and executes live remote file edit and move tools with approval", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Connect SFTP sandbox first
+    await user.click(screen.getByRole("button", { name: /Try SFTP Sandbox/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Verify New SSH Host Key/i })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: /Trust and Connect/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /nginx\.conf/i })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: /deploy\.sh/i })).toBeInTheDocument();
+    });
+
+    // Open AI Assistant via header toggle and configure BYOK API key
+    await user.click(screen.getByRole("button", { name: /Toggle AI Assistant/i }));
+    expect(screen.getByRole("heading", { name: "AI Assistant" })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/API Key \(OS Keychain\)/i), "sk-byok-demo-key");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Stored in Keychain/i)).toBeInTheDocument();
+    });
+
+    // Simulate a realistic 3-step tool-calling LLM turn:
+    // 1) Read nginx.conf (auto-runs) -> 2) Patch nginx.conf & move deploy.sh (prompts approval) -> 3) Final summary
+    const aiSpy = vi
+      .spyOn(backend, "aiChatTurn")
+      .mockResolvedValueOnce({
+        content: "Reading nginx.conf first.",
+        tool_calls: [
+          {
+            id: "tc_read",
+            name: "read_remote_file",
+            arguments: { path: "/srv/lemonftp/nginx.conf" },
+          },
+        ],
+        finish_reason: "tool_calls",
+        model: "gpt-4.1-mini",
+      })
+      .mockResolvedValueOnce({
+        content: "Updating listen port and moving deploy.sh into releases.",
+        tool_calls: [
+          {
+            id: "tc_patch",
+            name: "patch_remote_file",
+            arguments: {
+              path: "/srv/lemonftp/nginx.conf",
+              find: "443 ssl",
+              replace: "8443 ssl",
+            },
+          },
+          {
+            id: "tc_move",
+            name: "move_remote",
+            arguments: {
+              from_path: "/srv/lemonftp/deploy.sh",
+              to_path: "/srv/lemonftp/releases/deploy.sh",
+            },
+          },
+          {
+            id: "tc_del",
+            name: "delete_remote",
+            arguments: {
+              path: "/srv/lemonftp/README.md",
+              is_dir: false,
+            },
+          },
+        ],
+        finish_reason: "tool_calls",
+        model: "gpt-4.1-mini",
+      })
+      .mockResolvedValueOnce({
+        content: "Done: updated nginx.conf to 8443 ssl, moved deploy.sh to releases/, and skipped README.md deletion.",
+        tool_calls: [],
+        finish_reason: "stop",
+        model: "gpt-4.1-mini",
+      });
+
+    const promptInput = screen.getByLabelText(/Ask AI Assistant/i);
+    await user.type(promptInput, "Ganti port nginx.conf ke 8443 dan pindahkan deploy.sh ke releases{enter}");
+
+    // Approval 1: patch_remote_file -> approve
+    await waitFor(() => {
+      expect(screen.getByText(/Confirm action: Patch remote file/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "Run Action" }));
+
+    // Approval 2: move_remote -> approve
+    await waitFor(() => {
+      expect(screen.getByText(/Confirm action: Move \/ rename remote item/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "Run Action" }));
+
+    // Approval 3: delete_remote -> reject so README.md remains safe
+    await waitFor(() => {
+      expect(screen.getByText(/Confirm action: Delete remote file/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+
+    // Final AI response appears and live Remote pane reflects changes
+    await waitFor(() => {
+      expect(screen.getByText(/updated nginx\.conf to 8443 ssl/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("option", { name: /deploy\.sh/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("option", { name: /README\.md/i }).length).toBeGreaterThanOrEqual(2);
+
+    // Open nginx.conf in Code Editor to confirm the live edit was written to the server
+    await user.click(screen.getByRole("option", { name: /nginx\.conf/i }));
+    await user.click(screen.getByRole("button", { name: /Edit selected remote file/i }));
+    const editor = await screen.findByLabelText(/Code editor for nginx\.conf/i);
+    expect(editor).toHaveValue("server {\n  listen 8443 ssl;\n  root /srv/lemonftp/public;\n}\n");
+
+    aiSpy.mockRestore();
+  });
 });

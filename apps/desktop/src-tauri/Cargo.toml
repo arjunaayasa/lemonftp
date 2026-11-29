@@ -24,6 +24,7 @@ lemon-proto-sftp.workspace = true
 lemon-transfer.workspace = true
 lemon-vault.workspace = true
 lemon-vfs.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.13", features = [] }

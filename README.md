@@ -16,6 +16,7 @@ Klien transfer file desktop sumber terbuka (SFTP, FTP, FTPS, S3-compatible, dan 
 - **Workstation Antarmuka Modern (Dark Default + Light Mode)**:
   - Multi-Tab sesi server simultan dengan tombol tutup di dalam kartu tab, Sidebar situs & bookmark yang dapat dilipat, Command Palette (`Ctrl+K`), dan pengalih mode `Dual-Pane / Single-Pane`.
   - **Built-in Split Code Editor** (syntax highlighting, Find/Replace, Ctrl+S langsung simpan & unggah ke server) dan **External Editor Watch** (buka berkas remote di editor OS dengan auto-upload saat disimpan).
+  - **BYOK AI Assistant (`Ctrl+Shift+A`)**: asisten agen bawaan dengan kunci API milik pengguna sendiri (OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Ollama lokal, atau endpoint OpenAI-compatible kustom) tersimpan aman di OS Keychain, dengan 23 tool langsung untuk membaca, mengedit (`patch`/`write`), memindahkan, membuat folder, menghapus, `chmod`, unggah/unduh, navigasi panel, dan eksekusi perintah SSH (dilengkapi kartu konfirmasi aksi atau mode Auto-run).
   - **Synchronized Browsing** (navigasi folder Lokal dan Remote serentak), perbandingan direktori Lokal vs Remote (Diff), penghapusan lokal aman ke Recycle Bin/Trash (dengan opsi hapus permanen), dan dialog konflik interaktif (`Conflict: Ask every time`).
   - Mesin antrean transfer SQLite dengan worker paralel per situs (`max_transfer_workers`), Filter Ignore (`.git`, `node_modules`, `*.tmp`, pola kustom), pembatas kecepatan bandwidth, serta dialog `Chmod` interaktif (`rwx` + oktal).
 

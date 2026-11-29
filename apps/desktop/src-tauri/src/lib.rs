@@ -1,3 +1,9 @@
+mod ai;
+
+use ai::{
+    run_ai_chat_turn, AiChatMessage, AiChatTurnResponse, AiConfigView, AiToolDefinition,
+    SaveAiConfigInput, StoredAiConfig, AI_CONFIG_SETTING_KEY, AI_SECRET_KEY,
+};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use chrono::Utc;
@@ -15,8 +21,8 @@ use lemon_vault::{
 use lemon_vfs::diff::{compare_directories, DiffEntry};
 use lemon_vfs::ignore::IgnoreFilter;
 use lemon_vfs::local::{
-    list_local_dir, list_local_roots, local_mkdir, local_remove, local_rename, local_trash,
-    read_local_preview, read_local_text, write_local_text, EditableFile, FilePreview,
+    list_local_dir, list_local_roots, local_mkdir, local_move, local_remove, local_rename,
+    local_trash, read_local_preview, read_local_text, write_local_text, EditableFile, FilePreview,
     LocalDirListing, LocalRoot,
 };
 use lemon_vfs::{
@@ -467,6 +473,11 @@ fn local_mkdir_cmd(parent: String, name: String) -> Result<String, String> {
 #[tauri::command]
 fn local_rename_cmd(from: String, new_name: String) -> Result<String, String> {
     local_rename(&from, &new_name).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn local_move_cmd(from: String, to: String) -> Result<String, String> {
+    local_move(&from, &to).map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -1798,6 +1809,139 @@ fn protocol_logs_clear_cmd(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+fn load_stored_ai_config(state: &AppState) -> Result<StoredAiConfig, String> {
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| "vault lock poisoned".to_string())?;
+    match vault
+        .get_setting(AI_CONFIG_SETTING_KEY)
+        .map_err(|err| err.to_string())?
+    {
+        Some(raw) => serde_json::from_str::<StoredAiConfig>(&raw)
+            .map_err(|err| format!("invalid stored AI config: {err}")),
+        None => Ok(StoredAiConfig::default()),
+    }
+}
+
+#[tauri::command]
+fn ai_get_config_cmd(state: State<'_, AppState>) -> Result<AiConfigView, String> {
+    let stored = load_stored_ai_config(&state)?;
+    let has_key = state
+        .secrets
+        .get_secret(AI_SECRET_KEY)
+        .ok()
+        .flatten()
+        .is_some_and(|s| !s.trim().is_empty());
+    Ok(AiConfigView::from_stored(stored, has_key))
+}
+
+#[tauri::command]
+fn ai_save_config_cmd(
+    state: State<'_, AppState>,
+    input: SaveAiConfigInput,
+) -> Result<AiConfigView, String> {
+    let base_url = if input.base_url.trim().is_empty() {
+        input.provider.default_base_url().to_string()
+    } else {
+        input.base_url.trim().to_string()
+    };
+    let model = if input.model.trim().is_empty() {
+        input.provider.default_model().to_string()
+    } else {
+        input.model.trim().to_string()
+    };
+    let temperature = input.temperature.unwrap_or(0.2).clamp(0.0, 2.0);
+
+    let stored = StoredAiConfig {
+        provider: input.provider,
+        base_url,
+        model,
+        temperature,
+        auto_approve_mutations: input.auto_approve_mutations,
+    };
+
+    let serialized = serde_json::to_string(&stored).map_err(|err| err.to_string())?;
+    {
+        let vault = state
+            .vault
+            .lock()
+            .map_err(|_| "vault lock poisoned".to_string())?;
+        vault
+            .set_setting(AI_CONFIG_SETTING_KEY, &serialized)
+            .map_err(|err| err.to_string())?;
+    }
+
+    if let Some(raw_key) = input.api_key {
+        let trimmed = raw_key.trim();
+        if trimmed.is_empty() {
+            let _ = state.secrets.delete_secret(AI_SECRET_KEY);
+        } else {
+            state
+                .secrets
+                .set_secret(AI_SECRET_KEY, trimmed)
+                .map_err(|err| err.to_string())?;
+        }
+    }
+
+    let has_key = state
+        .secrets
+        .get_secret(AI_SECRET_KEY)
+        .ok()
+        .flatten()
+        .is_some_and(|s| !s.trim().is_empty());
+    state.append_log(
+        LogLevel::Info,
+        &format!(
+            "Updated AI Assistant settings ({} / {}, key stored in OS Keychain: {}).",
+            stored.provider.label(),
+            stored.model,
+            if has_key { "yes" } else { "no" }
+        ),
+    );
+    Ok(AiConfigView::from_stored(stored, has_key))
+}
+
+#[tauri::command]
+async fn ai_chat_turn_cmd(
+    state: State<'_, AppState>,
+    messages: Vec<AiChatMessage>,
+    tools: Vec<AiToolDefinition>,
+) -> Result<AiChatTurnResponse, String> {
+    let config = load_stored_ai_config(&state)?;
+    let api_key = state.secrets.get_secret(AI_SECRET_KEY).ok().flatten();
+    state.append_log(
+        LogLevel::Info,
+        &format!(
+            "AI turn -> {} ({}, {} message(s), {} tool(s))",
+            config.provider.label(),
+            config.model,
+            messages.len(),
+            tools.len()
+        ),
+    );
+    run_ai_chat_turn(&config, api_key.as_deref(), &messages, &tools).await
+}
+
+#[tauri::command]
+async fn ai_test_connection_cmd(state: State<'_, AppState>) -> Result<String, String> {
+    let config = load_stored_ai_config(&state)?;
+    let api_key = state.secrets.get_secret(AI_SECRET_KEY).ok().flatten();
+    let ping = vec![AiChatMessage {
+        role: "user".to_string(),
+        content: "Reply with OK only.".to_string(),
+        tool_calls: vec![],
+        tool_call_id: None,
+        tool_name: None,
+    }];
+    let resp = run_ai_chat_turn(&config, api_key.as_deref(), &ping, &[]).await?;
+    let model_name = resp.model.unwrap_or_else(|| config.model.clone());
+    Ok(format!(
+        "Connected to {} ({model_name}).",
+        config.provider.label()
+    ))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1816,6 +1960,7 @@ pub fn run() {
             local_write_file_cmd,
             local_mkdir_cmd,
             local_rename_cmd,
+            local_move_cmd,
             local_delete_cmd,
             site_list_cmd,
             site_save_cmd,
@@ -1853,6 +1998,10 @@ pub fn run() {
             queue_control_cmd,
             protocol_logs_cmd,
             protocol_logs_clear_cmd,
+            ai_get_config_cmd,
+            ai_save_config_cmd,
+            ai_chat_turn_cmd,
+            ai_test_connection_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LemonFTP");

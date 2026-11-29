@@ -435,6 +435,34 @@ export function VaultKeyIcon({ className }: IconProps) {
   );
 }
 
+export function AssistantIcon({ className }: IconProps) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" strokeWidth="1.5" className={className} {...baseProps}>
+      <rect x="2.25" y="3.5" width="11.5" height="9" rx="2" />
+      <path d="M5.75 7.5h.01M10.25 7.5h.01" strokeWidth="2.2" />
+      <path d="M5.75 10h4.5M8 3.5V1.75" />
+    </svg>
+  );
+}
+
+export function SettingsIcon({ className }: IconProps) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" strokeWidth="1.5" className={className} {...baseProps}>
+      <circle cx="8" cy="8" r="2.25" />
+      <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.75 3.75l1.1 1.1M11.15 11.15l1.1 1.1M12.25 3.75l-1.1 1.1M4.85 11.15l-1.1 1.1" />
+    </svg>
+  );
+}
+
+export function SendIcon({ className }: IconProps) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" strokeWidth="1.5" className={className} {...baseProps}>
+      <path d="M13.75 2.25 7.25 8.75" />
+      <path d="M13.75 2.25 9.5 13.75l-2.25-5-5-2.25 11.5-4.25Z" />
+    </svg>
+  );
+}
+
 export function StatusShapeIcon({
   state,
 }: {

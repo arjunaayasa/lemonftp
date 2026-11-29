@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AiChatMessage,
+  AiChatTurnResponse,
+  AiConfig,
+  AiToolDefinition,
   Bookmark,
   CommandOutput,
   ConnectSessionInput,
@@ -20,6 +24,7 @@ import type {
   QueueAction,
   QueueSnapshot,
   RemoteEntry,
+  SaveAiConfigInput,
   SaveBookmarkInput,
   SaveSiteInput,
   SiteProfile,
@@ -308,6 +313,15 @@ let previewBandwidthKbps = 0;
 let previewTrustedHosts = new Map<string, string>();
 let previewSessions = new Map<string, PreviewSession>();
 let previewJobs: TransferJob[] = [];
+let previewAiConfig: AiConfig = {
+  provider: "openai_compatible",
+  base_url: "https://api.openai.com/v1",
+  model: "gpt-4.1-mini",
+  temperature: 0.2,
+  auto_approve_mutations: false,
+  has_api_key: false,
+};
+let previewAiKey: string | null = null;
 let previewLogs: ProtocolLogEntry[] = [
   {
     id: "init-log",
@@ -329,6 +343,15 @@ export function resetPreviewState(): void {
   previewTrustedHosts = new Map();
   previewSessions = new Map();
   previewJobs = [];
+  previewAiConfig = {
+    provider: "openai_compatible",
+    base_url: "https://api.openai.com/v1",
+    model: "gpt-4.1-mini",
+    temperature: 0.2,
+    auto_approve_mutations: false,
+    has_api_key: false,
+  };
+  previewAiKey = null;
   previewLogs = [
     {
       id: "init-log",
@@ -554,12 +577,31 @@ export const backend = {
     if (isTauriRuntime()) {
       return invoke<number>("local_write_file_cmd", { path, content });
     }
-    const { node } = resolveLocalNode(path);
-    if (node.kind !== "file") throw new Error("Target is not a regular file.");
     const byteLen = new TextEncoder().encode(content).length;
-    node.content = content;
-    node.size = byteLen;
-    node.modified_unix = Math.floor(Date.now() / 1000);
+    try {
+      const { node } = resolveLocalNode(path);
+      if (node.kind !== "file") throw new Error("Target is not a regular file.");
+      node.content = content;
+      node.size = byteLen;
+      node.modified_unix = Math.floor(Date.now() / 1000);
+    } catch {
+      const sep = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+      const parentPath = sep > 0 ? path.slice(0, sep) : PREVIEW_LOCAL_ROOT;
+      const name = validateName(sep >= 0 ? path.slice(sep + 1) : path);
+      const parent = resolveLocalNode(parentPath).node;
+      if (!parent.children) throw new Error("Parent path is not a directory.");
+      const ext = name.includes(".") ? `${name.split(".").pop()?.toUpperCase()} File` : "File";
+      parent.children.set(name, {
+        name,
+        kind: "file",
+        size: byteLen,
+        modified_unix: Math.floor(Date.now() / 1000),
+        file_type: ext,
+        mode: 0o644,
+        owner: "local",
+        content,
+      });
+    }
     pushPreviewLog("info", `Saved local file ${path} (${byteLen} bytes).`);
     return byteLen;
   },
@@ -597,6 +639,45 @@ export const backend = {
     node.modified_unix = Math.floor(Date.now() / 1000);
     parent.children.set(clean, node);
     return `${parentPath}\\${clean}`;
+  },
+
+  async localMove(from: string, to: string): Promise<string> {
+    if (isTauriRuntime()) return invoke<string>("local_move_cmd", { from, to });
+    const { node, parentPath } = resolveLocalNode(from);
+    if (!parentPath) throw new Error("Root directory cannot be moved.");
+    const srcParent = resolveLocalNode(parentPath).node;
+
+    let destParentNode: PreviewNode;
+    let destParentPath: string;
+    let destName: string;
+    try {
+      const existing = resolveLocalNode(to);
+      if (existing.node.kind === "directory") {
+        destParentNode = existing.node;
+        destParentPath = existing.normalized;
+        destName = node.name;
+      } else {
+        throw new Error(`Destination already exists: ${to}`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("Destination already exists")) {
+        throw err;
+      }
+      const sep = Math.max(to.lastIndexOf("\\"), to.lastIndexOf("/"));
+      destParentPath = sep > 0 ? to.slice(0, sep) : PREVIEW_LOCAL_ROOT;
+      destName = validateName(sep >= 0 ? to.slice(sep + 1) : to);
+      destParentNode = resolveLocalNode(destParentPath).node;
+    }
+
+    if (!destParentNode.children) throw new Error("Destination parent is not a directory.");
+    if (destParentNode.children.has(destName)) {
+      throw new Error(`Destination already exists: ${destParentPath}\\${destName}`);
+    }
+    srcParent.children?.delete(node.name);
+    node.name = destName;
+    node.modified_unix = Math.floor(Date.now() / 1000);
+    destParentNode.children.set(destName, node);
+    return `${destParentPath}\\${destName}`;
   },
 
   async localDelete(path: string, permanent = false): Promise<void> {
@@ -830,11 +911,34 @@ export const backend = {
     if (!sess) throw new Error("Remote session is not active.");
     const { node, parentPath } = resolveRemoteNode(sess, from);
     if (!parentPath) throw new Error("Remote root directory cannot be renamed.");
-    const newName = validateName(to.slice(to.lastIndexOf("/") + 1));
-    const parent = resolveRemoteNode(sess, parentPath).node;
-    parent.children?.delete(node.name);
+    const srcParent = resolveRemoteNode(sess, parentPath).node;
+
+    const cleanTo = to.replace(/\/+$/, "");
+    let destParentNode: PreviewNode;
+    let newName: string;
+    try {
+      const existing = resolveRemoteNode(sess, cleanTo);
+      if (existing.node.kind === "directory") {
+        destParentNode = existing.node;
+        newName = node.name;
+      } else {
+        throw new Error(`Remote destination already exists: ${cleanTo}`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("Remote destination already exists")) {
+        throw err;
+      }
+      const lastSlash = cleanTo.lastIndexOf("/");
+      const destParentPath = lastSlash > 0 ? cleanTo.slice(0, lastSlash) : PREVIEW_REMOTE_ROOT;
+      newName = validateName(cleanTo.slice(lastSlash + 1));
+      destParentNode = resolveRemoteNode(sess, destParentPath).node;
+    }
+
+    if (!destParentNode.children) throw new Error("Remote destination parent is not a directory.");
+    srcParent.children?.delete(node.name);
     node.name = newName;
-    parent.children?.set(newName, node);
+    node.modified_unix = Math.floor(Date.now() / 1000);
+    destParentNode.children.set(newName, node);
     pushPreviewLog("command", `RENAME ${from} -> ${to}`);
   },
 
@@ -1040,12 +1144,32 @@ export const backend = {
     }
     const sess = previewSessions.get(sessionId);
     if (!sess) throw new Error("Remote session is not active.");
-    const { node } = resolveRemoteNode(sess, path);
-    if (node.kind !== "file") throw new Error("Target is not a regular file.");
     const byteLen = new TextEncoder().encode(content).length;
-    node.content = content;
-    node.size = byteLen;
-    node.modified_unix = Math.floor(Date.now() / 1000);
+    try {
+      const { node } = resolveRemoteNode(sess, path);
+      if (node.kind !== "file") throw new Error("Target is not a regular file.");
+      node.content = content;
+      node.size = byteLen;
+      node.modified_unix = Math.floor(Date.now() / 1000);
+    } catch {
+      const cleanPath = path.replace(/\/+$/, "");
+      const lastSlash = cleanPath.lastIndexOf("/");
+      const parentPath = lastSlash > 0 ? cleanPath.slice(0, lastSlash) : PREVIEW_REMOTE_ROOT;
+      const name = validateName(cleanPath.slice(lastSlash + 1));
+      const parent = resolveRemoteNode(sess, parentPath).node;
+      if (!parent.children) throw new Error("Remote parent is not a directory.");
+      const ext = name.includes(".") ? `${name.split(".").pop()?.toUpperCase()} File` : "File";
+      parent.children.set(name, {
+        name,
+        kind: "file",
+        size: byteLen,
+        modified_unix: Math.floor(Date.now() / 1000),
+        file_type: ext,
+        mode: 0o644,
+        owner: sess.username,
+        content,
+      });
+    }
     pushPreviewLog("command", `PUT ${path} (${byteLen} bytes)`);
     return byteLen;
   },
@@ -1331,5 +1455,67 @@ export const backend = {
   async clearProtocolLogs(): Promise<void> {
     if (isTauriRuntime()) return invoke<void>("protocol_logs_clear_cmd");
     previewLogs = [];
+  },
+
+  async aiGetConfig(): Promise<AiConfig> {
+    if (isTauriRuntime()) return invoke<AiConfig>("ai_get_config_cmd");
+    return { ...previewAiConfig };
+  },
+
+  async aiSaveConfig(input: SaveAiConfigInput): Promise<AiConfig> {
+    if (isTauriRuntime()) return invoke<AiConfig>("ai_save_config_cmd", { input });
+    if (input.api_key !== null) {
+      const trimmed = input.api_key.trim();
+      previewAiKey = trimmed.length > 0 ? trimmed : null;
+    }
+    previewAiConfig = {
+      provider: input.provider,
+      base_url: input.base_url.trim() || previewAiConfig.base_url,
+      model: input.model.trim() || previewAiConfig.model,
+      temperature: input.temperature ?? 0.2,
+      auto_approve_mutations: input.auto_approve_mutations,
+      has_api_key: previewAiKey !== null,
+    };
+    pushPreviewLog(
+      "info",
+      `Updated AI Assistant settings (${previewAiConfig.provider} / ${previewAiConfig.model}).`,
+    );
+    return { ...previewAiConfig };
+  },
+
+  async aiTestConnection(): Promise<string> {
+    if (isTauriRuntime()) return invoke<string>("ai_test_connection_cmd");
+    if (!previewAiKey && !previewAiConfig.base_url.includes("localhost")) {
+      throw new Error("No BYOK API key configured. Enter your API key first.");
+    }
+    return `Connected to ${previewAiConfig.provider} (${previewAiConfig.model}) [Preview Sandbox].`;
+  },
+
+  async aiChatTurn(
+    messages: AiChatMessage[],
+    tools: AiToolDefinition[],
+  ): Promise<AiChatTurnResponse> {
+    if (isTauriRuntime()) {
+      return invoke<AiChatTurnResponse>("ai_chat_turn_cmd", { messages, tools });
+    }
+    if (!previewAiKey && !previewAiConfig.base_url.includes("localhost")) {
+      throw new Error("No BYOK API key configured. Open AI Settings and save your API key.");
+    }
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.role === "tool") {
+      return {
+        content: `Completed action (${lastMsg.tool_name ?? "tool"}): ${lastMsg.content}`,
+        tool_calls: [],
+        finish_reason: "stop",
+        model: previewAiConfig.model,
+      };
+    }
+    return {
+      content:
+        "Preview sandbox mode: BYOK config is saved. Launch the Tauri desktop app to call your live AI provider endpoint without browser CORS limits.",
+      tool_calls: [],
+      finish_reason: "stop",
+      model: previewAiConfig.model,
+    };
   },
 };
