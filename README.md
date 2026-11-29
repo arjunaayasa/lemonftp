@@ -14,7 +14,7 @@ Built with **Tauri v2**, **Rust**, and **React + TypeScript** under the **MPL-2.
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-f97316?labelColor=13151a&style=flat-square)](Cargo.toml)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-9ca3af?labelColor=13151a&style=flat-square)](https://github.com/arjunaayasa/lemonftp/releases)
 
-[Download Latest Release](https://github.com/arjunaayasa/lemonftp/releases/latest) | [Changelog](CHANGELOG.md) | [Architecture](ARCHITECTURE.md) | [Design](DESIGN.md) | [Roadmap](ROADMAP.md)
+[Download Latest Release](https://github.com/arjunaayasa/lemonftp/releases/latest) | [Changelog](CHANGELOG.md) | [Architecture](ARCHITECTURE.md) | [Contributing](CONTRIBUTING.md)
 
 </div>
 

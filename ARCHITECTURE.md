@@ -35,9 +35,8 @@ lemonftp/
 │   └── winget/                     # Windows WinGet manifest
 ├── Cargo.toml                      # Workspace definition and shared lints (unsafe_code = forbid)
 ├── CHANGELOG.md
-├── DESIGN.md
+├── CONTRIBUTING.md
 ├── ARCHITECTURE.md
-├── ROADMAP.md
 ├── LICENSE                         # Mozilla Public License 2.0 (MPL-2.0)
 └── README.md
 ```

@@ -19,7 +19,7 @@ All contributions to LemonFTP are licensed under the **Mozilla Public License 2.
 
 ## Code & UI Standards
 
-1. Follow the color tokens, WCAG 2.x AA contrast pairs, typography, responsive reflow, and keyboard navigation guidelines in [DESIGN.md](DESIGN.md).
+1. Preserve the layered Dark/Light color tokens in `apps/desktop/src/styles/tokens.css`, WCAG 2.x AA contrast ratios, responsive reflow, and full keyboard navigation.
 2. Every button, tab, input, and dialog must be wired to real functionality. Do not ship placeholder controls.
 3. Keep code comments brief (1 to 2 lines) and reserved for protocol rules, concurrency assumptions, or security boundaries.
 4. Never store passwords, API keys, or private keys in plaintext inside config files, SQLite tables, or protocol logs.
