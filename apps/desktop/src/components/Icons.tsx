@@ -448,8 +448,10 @@ export function AssistantIcon({ className }: IconProps) {
 export function SettingsIcon({ className }: IconProps) {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" strokeWidth="1.5" className={className} {...baseProps}>
-      <circle cx="8" cy="8" r="2.25" />
-      <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.75 3.75l1.1 1.1M11.15 11.15l1.1 1.1M12.25 3.75l-1.1 1.1M4.85 11.15l-1.1 1.1" />
+      <path d="M2.5 4.25h7M12 4.25h1.5M2.5 8h2.5M7.5 8h6M2.5 11.75h6.5M11.5 11.75h2" />
+      <circle cx="10.75" cy="4.25" r="1.25" />
+      <circle cx="6.25" cy="8" r="1.25" />
+      <circle cx="10.25" cy="11.75" r="1.25" />
     </svg>
   );
 }

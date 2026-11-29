@@ -502,14 +502,23 @@ describe("LemonFTP modern workstation", () => {
       expect(screen.getByRole("option", { name: /deploy\.sh/i })).toBeInTheDocument();
     });
 
-    // Open AI Assistant via header toggle and configure BYOK API key
+    // Open AI Assistant via header toggle: lands cleanly on Chat showing "No AI configured"
     await user.click(screen.getByRole("button", { name: /Toggle AI Assistant/i }));
     expect(screen.getByRole("heading", { name: "AI Assistant" })).toBeInTheDocument();
+    expect(screen.getByText("No AI configured")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/API Key \(OS Keychain\)/i)).not.toBeInTheDocument();
+
+    // Open dedicated Settings view via the CTA button (no overlap with chat)
+    await user.click(screen.getByRole("button", { name: /Open AI Settings/i }));
+    expect(screen.getByRole("heading", { name: "AI Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "OpenAI" })).toHaveClass("is-active");
+    expect(screen.getByRole("button", { name: "Custom /v1" })).not.toHaveClass("is-active");
 
     await user.type(screen.getByLabelText(/API Key \(OS Keychain\)/i), "sk-byok-demo-key");
     await user.click(screen.getByRole("button", { name: "Save Settings" }));
+    // Saving first BYOK key returns straight to Chat ready for prompting
     await waitFor(() => {
-      expect(screen.getByText(/Stored in Keychain/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Ask AI Assistant/i)).toBeInTheDocument();
     });
 
     // Simulate a realistic 3-step tool-calling LLM turn:
