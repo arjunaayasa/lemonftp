@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   AI_PROVIDER_PRESETS,
+  extractToolJumpTarget,
   summarizeToolCall,
   type AiProviderPreset,
   type AiWorkspaceSnapshot,
 } from "../lib/aiTools";
-import { renderMarkdown } from "../lib/markdown";
+import { renderMarkdown, type PathScopeHint } from "../lib/markdown";
 import type { AiConfig, AiProvider, AiToolCall, SaveAiConfigInput } from "../types/lemon";
 import {
   AssistantIcon,
@@ -49,6 +50,7 @@ interface AiAssistantPanelProps {
   onSendMessage: (prompt: string) => Promise<void>;
   onStopRun: () => void;
   onClearChat: () => void;
+  onOpenPath: (path: string, scopeHint?: PathScopeHint) => void;
 }
 
 function detectPresetId(provider: AiProvider, baseUrl: string): string {
@@ -76,6 +78,7 @@ export function AiAssistantPanel({
   onSendMessage,
   onStopRun,
   onClearChat,
+  onOpenPath,
 }: AiAssistantPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [provider, setProvider] = useState<AiProvider>(config.provider);
@@ -236,6 +239,7 @@ export function AiAssistantPanel({
   ];
 
   const approvalSummary = pendingApproval ? summarizeToolCall(pendingApproval.call) : null;
+  const approvalJumpTarget = pendingApproval ? extractToolJumpTarget(pendingApproval.call) : null;
 
   return (
     <aside className="ai-drawer" aria-label="AI Assistant (BYOK)">
@@ -511,6 +515,7 @@ export function AiAssistantPanel({
                     <div className="ai-tool-list">
                       {msg.tools.map((record) => {
                         const summary = summarizeToolCall(record.call);
+                        const jumpTarget = extractToolJumpTarget(record.call);
                         return (
                           <div key={record.id} className={`ai-tool-card is-${record.status}`}>
                             <div className="ai-tool-header">
@@ -526,7 +531,18 @@ export function AiAssistantPanel({
                                       : "Error"}
                               </span>
                             </div>
-                            <div className="ai-tool-detail font-mono-tech">{summary.detail}</div>
+                            {jumpTarget ? (
+                              <button
+                                type="button"
+                                className="ai-path-link ai-tool-path-btn font-mono-tech"
+                                title={`Jump to ${jumpTarget.path} in ${jumpTarget.scope === "remote" ? "Remote" : "Local"} pane`}
+                                onClick={() => onOpenPath(jumpTarget.path, jumpTarget.scope)}
+                              >
+                                {summary.detail}
+                              </button>
+                            ) : (
+                              <div className="ai-tool-detail font-mono-tech">{summary.detail}</div>
+                            )}
                             {record.result ? (
                               <details className="ai-tool-output-details">
                                 <summary>Output</summary>
@@ -541,7 +557,9 @@ export function AiAssistantPanel({
 
                   {msg.content ? (
                     <div className="ai-msg-body">
-                      {msg.role === "assistant" ? renderMarkdown(msg.content) : msg.content}
+                      {msg.role === "assistant"
+                        ? renderMarkdown(msg.content, { onOpenPath })
+                        : msg.content}
                     </div>
                   ) : null}
                 </div>
@@ -554,7 +572,18 @@ export function AiAssistantPanel({
                   <span className="ai-tool-badge font-mono-tech">{approvalSummary.badge}</span>
                   <strong>Confirm action: {approvalSummary.title}</strong>
                 </div>
-                <div className="ai-tool-detail font-mono-tech">{approvalSummary.detail}</div>
+                {approvalJumpTarget ? (
+                  <button
+                    type="button"
+                    className="ai-path-link ai-tool-path-btn font-mono-tech"
+                    title={`Jump to ${approvalJumpTarget.path} in ${approvalJumpTarget.scope === "remote" ? "Remote" : "Local"} pane`}
+                    onClick={() => onOpenPath(approvalJumpTarget.path, approvalJumpTarget.scope)}
+                  >
+                    {approvalSummary.detail}
+                  </button>
+                ) : (
+                  <div className="ai-tool-detail font-mono-tech">{approvalSummary.detail}</div>
+                )}
                 {approvalSummary.preview ? (
                   <pre className="ai-code-block font-mono-tech" style={{ maxHeight: 120 }}>
                     {approvalSummary.preview}

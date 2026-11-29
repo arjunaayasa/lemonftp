@@ -32,12 +32,36 @@ import { ModalDialog } from "./ModalDialog";
 type SortColumn = "name" | "size" | "modified" | "type";
 type SortDirection = "asc" | "desc";
 
+export interface LocalNavRequest {
+  path: string;
+  seq: number;
+}
+
+export interface RevealEntryRequest {
+  dirPath: string;
+  name: string;
+  seq: number;
+}
+
+function normalizeCompareLocalPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^[A-Za-z]:[\\/]?$/.test(trimmed)) {
+    return `${trimmed.slice(0, 2).toLowerCase()}\\`;
+  }
+  if (/^[A-Za-z]:[\\/]/.test(trimmed)) {
+    return trimmed.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  }
+  const posix = trimmed.replace(/\/+$/, "");
+  return posix || "/";
+}
+
 interface LocalPaneProps {
   active: boolean;
   hiddenOnNarrow: boolean;
   hiddenByLayout: boolean;
   connected: boolean;
-  navigatePathRequest: string | null;
+  navigatePathRequest: LocalNavRequest | null;
+  revealEntryRequest?: RevealEntryRequest | null;
   refreshTrigger: number;
   diffMap: Map<string, DiffStatus>;
   onActivate: () => void;
@@ -60,6 +84,7 @@ export function LocalPane({
   hiddenByLayout,
   connected,
   navigatePathRequest,
+  revealEntryRequest,
   refreshTrigger,
   diffMap,
   onActivate,
@@ -106,6 +131,8 @@ export function LocalPane({
   const loadSeqRef = useRef(0);
   const prevPathRef = useRef("");
   const lastActivateRef = useRef<{ path: string; at: number } | null>(null);
+  const handledNavSeqRef = useRef(0);
+  const handledRevealSeqRef = useRef(0);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -172,8 +199,9 @@ export function LocalPane({
   }, [loadDirectory]);
 
   useEffect(() => {
-    if (navigatePathRequest) {
-      void loadDirectory(navigatePathRequest);
+    if (navigatePathRequest && navigatePathRequest.seq !== handledNavSeqRef.current) {
+      handledNavSeqRef.current = navigatePathRequest.seq;
+      void loadDirectory(navigatePathRequest.path);
     }
   }, [navigatePathRequest, loadDirectory]);
 
@@ -240,6 +268,44 @@ export function LocalPane({
       rowVirtualizer.scrollToOffset(0);
     }
   }, [currentLocalPath, rowVirtualizer]);
+
+  useEffect(() => {
+    if (!revealEntryRequest || revealEntryRequest.seq === handledRevealSeqRef.current) return;
+    if (!currentLocalPath) return;
+    if (
+      normalizeCompareLocalPath(currentLocalPath) !==
+      normalizeCompareLocalPath(revealEntryRequest.dirPath)
+    ) {
+      return;
+    }
+    if (filterText.trim()) {
+      setFilterText("");
+      return;
+    }
+    const targetLower = revealEntryRequest.name.toLowerCase();
+    const idx = visibleEntries.findIndex(
+      (entry) => entry.name === revealEntryRequest.name || entry.name.toLowerCase() === targetLower,
+    );
+    handledRevealSeqRef.current = revealEntryRequest.seq;
+    if (idx >= 0) {
+      const match = visibleEntries[idx];
+      setSelectedPaths([match.path]);
+      setFocusedIndex(idx);
+      onSelectionChange(1);
+      onInspectEntry(match);
+      if (scrollRef.current) {
+        rowVirtualizer.scrollToIndex(idx, { align: "center" });
+      }
+    }
+  }, [
+    revealEntryRequest,
+    currentLocalPath,
+    filterText,
+    visibleEntries,
+    onSelectionChange,
+    onInspectEntry,
+    rowVirtualizer,
+  ]);
 
   const selectedEntries = useMemo(() => {
     const set = new Set(selectedPaths);

@@ -468,6 +468,7 @@ export function buildAiSystemPrompt(snapshot: AiWorkspaceSnapshot): string {
     "4. Before moving a file into a destination folder, verify the destination folder exists (or create it first with create_remote_folder / create_local_folder).",
     "5. After completing an action, report clearly what changed (exact paths). If the user rejects a mutating action, respect the decision and ask how they want to proceed.",
     "6. Never expose or print secrets/passwords needlessly unless the user explicitly asks to inspect a specific config file.",
+    "7. Whenever you refer to a file or folder path (remote or local), always write the full absolute path inside backticks (for example `/var/www/app/.env` or `C:\\Users\\name\\.gitconfig`) so the user can click it directly in chat to jump straight to that folder and highlight the file.",
   ].join("\n");
 }
 
@@ -600,5 +601,67 @@ export function summarizeToolCall(call: AiToolCall): {
         title: call.name,
         detail: JSON.stringify(a).slice(0, 140),
       };
+  }
+}
+
+export function extractToolJumpTarget(
+  call: AiToolCall,
+): { path: string; scope: "local" | "remote" } | null {
+  const a = call.arguments ?? {};
+  switch (call.name) {
+    case "list_remote_dir":
+    case "read_remote_file":
+    case "navigate_remote":
+    case "patch_remote_file":
+    case "write_remote_file":
+    case "create_remote_folder":
+    case "chmod_remote": {
+      const p = argStr(a, "path").trim();
+      return p ? { path: p, scope: "remote" } : null;
+    }
+    case "move_remote": {
+      const p = (argStr(a, "to_path") || argStr(a, "from_path")).trim();
+      return p ? { path: p, scope: "remote" } : null;
+    }
+    case "list_local_dir":
+    case "read_local_file":
+    case "navigate_local":
+    case "patch_local_file":
+    case "write_local_file": {
+      const p = argStr(a, "path").trim();
+      return p ? { path: p, scope: "local" } : null;
+    }
+    case "move_local": {
+      const p = (argStr(a, "to_path") || argStr(a, "from_path")).trim();
+      return p ? { path: p, scope: "local" } : null;
+    }
+    case "create_local_folder": {
+      const parent = argStr(a, "parent_dir").trim();
+      const name = argStr(a, "name").trim();
+      if (parent && name) {
+        const sep = parent.includes("\\") ? "\\" : "/";
+        return { path: `${parent.replace(/[\\/]+$/, "")}${sep}${name}`, scope: "local" };
+      }
+      return parent ? { path: parent, scope: "local" } : null;
+    }
+    case "open_in_editor": {
+      const p = argStr(a, "path").trim();
+      const scope = argStr(a, "scope") === "local" ? "local" : "remote";
+      return p ? { path: p, scope } : null;
+    }
+    case "upload_file": {
+      const remotePath = argStr(a, "remote_path").trim();
+      if (remotePath) return { path: remotePath, scope: "remote" };
+      const localPath = argStr(a, "local_path").trim();
+      return localPath ? { path: localPath, scope: "local" } : null;
+    }
+    case "download_file": {
+      const localPath = argStr(a, "local_path").trim();
+      if (localPath) return { path: localPath, scope: "local" };
+      const remotePath = argStr(a, "remote_path").trim();
+      return remotePath ? { path: remotePath, scope: "remote" } : null;
+    }
+    default:
+      return null;
   }
 }

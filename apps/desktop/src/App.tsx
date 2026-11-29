@@ -63,9 +63,13 @@ import {
   TransferIcon,
 } from "./components/Icons";
 import { InspectorPanel, type InspectedItem } from "./components/InspectorPanel";
-import { LocalPane } from "./components/LocalPane";
+import { LocalPane, type LocalNavRequest, type RevealEntryRequest } from "./components/LocalPane";
 import { QuickconnectBar, type QuickconnectValues } from "./components/QuickconnectBar";
-import { RemotePane, type RemotePanelState } from "./components/RemotePane";
+import {
+  RemotePane,
+  type RemotePanelState,
+  type RemoteRevealRequest,
+} from "./components/RemotePane";
 import { Sidebar } from "./components/Sidebar";
 import { SiteManagerModal } from "./components/SiteManagerModal";
 import { VaultBackupModal } from "./components/VaultBackupModal";
@@ -319,7 +323,9 @@ export function App() {
   const [conflictMode, setConflictMode] = useState<ConflictMode>("overwrite_if_newer");
 
   const [localCurrentPath, setLocalCurrentPath] = useState("");
-  const [localNavRequest, setLocalNavRequest] = useState<string | null>(null);
+  const [localNavRequest, setLocalNavRequest] = useState<LocalNavRequest | null>(null);
+  const [localRevealRequest, setLocalRevealRequest] = useState<RevealEntryRequest | null>(null);
+  const [remoteRevealRequest, setRemoteRevealRequest] = useState<RemoteRevealRequest | null>(null);
   const [localRefreshTick, setLocalRefreshTick] = useState(0);
   const [selectedLocalCount, setSelectedLocalCount] = useState(0);
 
@@ -350,6 +356,7 @@ export function App() {
   const tabCounterRef = useRef(2);
   const lastConnectInputRef = useRef<Map<string, ConnectSessionInput>>(new Map());
   const remoteNavSeqRef = useRef<Map<string, number>>(new Map());
+  const paneJumpSeqRef = useRef(0);
   const syncGuardRef = useRef(false);
   const aiHistoryByTabRef = useRef<Map<string, AiChatMessage[]>>(new Map());
   const aiRunTokenByTabRef = useRef<Map<string, number>>(new Map());
@@ -382,6 +389,11 @@ export function App() {
   const announce = useCallback((message: string) => {
     setAnnouncement("");
     window.requestAnimationFrame(() => setAnnouncement(message));
+  }, []);
+
+  const requestLocalNavigation = useCallback((path: string) => {
+    paneJumpSeqRef.current += 1;
+    setLocalNavRequest({ path, seq: paneJumpSeqRef.current });
   }, []);
 
   const refreshVaultData = useCallback(async () => {
@@ -765,7 +777,7 @@ export function App() {
             .listLocalDir(nextLocal)
             .then(() => {
               syncGuardRef.current = true;
-              setLocalNavRequest(nextLocal);
+              requestLocalNavigation(nextLocal);
               window.setTimeout(() => {
                 syncGuardRef.current = false;
               }, 120);
@@ -777,7 +789,7 @@ export function App() {
           const parentLocal = getParentLocalPath(localCurrentPath);
           if (parentLocal) {
             syncGuardRef.current = true;
-            setLocalNavRequest(parentLocal);
+            requestLocalNavigation(parentLocal);
             window.setTimeout(() => {
               syncGuardRef.current = false;
             }, 120);
@@ -1211,7 +1223,7 @@ export function App() {
     }
     if (bm.local_dir) {
       syncGuardRef.current = true;
-      setLocalNavRequest(bm.local_dir);
+      requestLocalNavigation(bm.local_dir);
       window.setTimeout(() => {
         syncGuardRef.current = false;
       }, 120);
@@ -1738,7 +1750,7 @@ export function App() {
       case "navigate_local": {
         const target = resolveAiLocalPath(strArg("path"));
         await backend.listLocalDir(target);
-        setLocalNavRequest(target);
+        requestLocalNavigation(target);
         return JSON.stringify({ ok: true, local_cwd: target });
       }
 
@@ -2027,6 +2039,186 @@ export function App() {
     setAiUiMessagesByTab((prev) => ({ ...prev, [tabId]: [] }));
     setPendingAiApprovalByTab((prev) => ({ ...prev, [tabId]: null }));
     setAiBusyByTab((prev) => ({ ...prev, [tabId]: false }));
+  }
+
+  async function handleJumpToAiPath(rawPath: string, scopeHint?: "local" | "remote") {
+    let cleaned = rawPath.trim().replace(/^['"`]|['"`]$/g, "");
+    let scope = scopeHint;
+
+    if (cleaned.startsWith("remote:")) {
+      scope = "remote";
+      cleaned = cleaned.slice(7).trim();
+    } else if (cleaned.startsWith("local:")) {
+      scope = "local";
+      cleaned = cleaned.slice(6).trim();
+    }
+    if (!cleaned) return;
+
+    const live = liveStateRef.current;
+    const isWinAbs = /^[A-Za-z]:[\\/]/.test(cleaned);
+    const localLooksWin = /^[A-Za-z]:[\\/]/.test(live.localCurrentPath);
+
+    if (!scope) {
+      if (isWinAbs) {
+        scope = "local";
+      } else if (cleaned.startsWith("/")) {
+        if (live.activeTab.remoteState.status === "connected") {
+          scope = "remote";
+        } else if (localLooksWin) {
+          announce(`Connect to a remote server to open ${cleaned}.`);
+          return;
+        } else {
+          scope = "local";
+        }
+      } else {
+        scope = live.activeTab.remoteState.status === "connected" ? "remote" : "local";
+      }
+    }
+
+    if (editorExpanded) {
+      setEditorExpanded(false);
+    }
+
+    const nextSeq = () => {
+      paneJumpSeqRef.current += 1;
+      return paneJumpSeqRef.current;
+    };
+
+    if (scope === "remote") {
+      if (live.activeTab.remoteState.status !== "connected") {
+        announce(`Connect to a remote server to open ${cleaned}.`);
+        return;
+      }
+      const conn = live.activeTab.remoteState;
+      const target = resolveRemoteCliPath(conn.cwd, cleaned);
+      setActivePane("remote");
+
+      if (target === "/") {
+        const ok = await handleNavigateRemote("/", { skipSync: true, tabId: live.activeTab.id });
+        if (ok) announce("Opened remote folder /.");
+        return;
+      }
+
+      const parentDir = getParentRemotePath(target) ?? "/";
+      const baseName = target.split("/").filter(Boolean).pop() ?? "";
+
+      try {
+        const parentEntries = await backend.listRemoteDir(conn.sessionId, parentDir);
+        const match = parentEntries.find(
+          (entry) => entry.name === baseName || entry.name.toLowerCase() === baseName.toLowerCase(),
+        );
+        if (match) {
+          if (match.kind === "directory") {
+            const ok = await handleNavigateRemote(match.path, {
+              skipSync: true,
+              tabId: live.activeTab.id,
+            });
+            if (ok) announce(`Opened remote folder ${match.path}.`);
+            return;
+          }
+          const ok = await handleNavigateRemote(parentDir, {
+            skipSync: true,
+            tabId: live.activeTab.id,
+          });
+          if (ok) {
+            setRemoteRevealRequest({ dirPath: parentDir, name: match.name, seq: nextSeq() });
+            announce(`Revealed remote file ${match.name} in ${parentDir}.`);
+          }
+          return;
+        }
+      } catch {
+        // Parent may be inaccessible or outside preview root; fall back to opening target directly
+      }
+
+      const openedDirect = await handleNavigateRemote(target, {
+        skipSync: true,
+        tabId: live.activeTab.id,
+      });
+      if (openedDirect) {
+        announce(`Opened remote folder ${target}.`);
+        return;
+      }
+
+      if (parentDir !== target) {
+        const openedParent = await handleNavigateRemote(parentDir, {
+          skipSync: true,
+          tabId: live.activeTab.id,
+        });
+        if (openedParent) {
+          announce(`Opened remote folder ${parentDir} (${baseName} not found).`);
+          return;
+        }
+      }
+      announce(`Could not open remote path ${target}.`);
+      return;
+    }
+
+    const targetRaw =
+      isWinAbs || cleaned.startsWith("/")
+        ? cleaned
+        : live.localCurrentPath
+          ? joinLocalPath(live.localCurrentPath, cleaned)
+          : cleaned;
+    const target = /^[A-Za-z]:[\\/]/.test(targetRaw)
+      ? targetRaw.replace(/\//g, "\\").replace(/\\+$/, (_m, offset: number) => (offset <= 2 ? "\\" : ""))
+      : targetRaw.replace(/\/+$/, "") || "/";
+
+    setActivePane("local");
+
+    const navigateLocalAndReveal = (dirPath: string, revealName?: string) => {
+      const sameDir =
+        liveStateRef.current.localCurrentPath.trim().replace(/[\\/]+$/, "").toLowerCase() ===
+        dirPath.trim().replace(/[\\/]+$/, "").toLowerCase();
+      if (!sameDir) {
+        requestLocalNavigation(dirPath);
+      }
+      if (revealName) {
+        setLocalRevealRequest({ dirPath, name: revealName, seq: nextSeq() });
+      }
+    };
+
+    const parentDir = getParentLocalPath(target);
+    const baseName = target.split(/[\\/]/).filter(Boolean).pop() ?? "";
+
+    if (parentDir && baseName) {
+      try {
+        const parentListing = await backend.listLocalDir(parentDir);
+        const match = parentListing.entries.find(
+          (entry) => entry.name === baseName || entry.name.toLowerCase() === baseName.toLowerCase(),
+        );
+        if (match) {
+          if (match.kind === "directory") {
+            navigateLocalAndReveal(match.path);
+            announce(`Opened local folder ${match.path}.`);
+            return;
+          }
+          navigateLocalAndReveal(parentListing.current_path, match.name);
+          announce(`Revealed local file ${match.name} in ${parentListing.current_path}.`);
+          return;
+        }
+      } catch {
+        // Parent may be outside preview root; fall back to opening target directly
+      }
+    }
+
+    try {
+      const directListing = await backend.listLocalDir(target);
+      navigateLocalAndReveal(directListing.current_path);
+      announce(`Opened local folder ${directListing.current_path}.`);
+      return;
+    } catch {
+      if (parentDir) {
+        try {
+          const parentListing = await backend.listLocalDir(parentDir);
+          navigateLocalAndReveal(parentListing.current_path);
+          announce(`Opened local folder ${parentListing.current_path} (${baseName} not found).`);
+          return;
+        } catch {
+          // fall through
+        }
+      }
+      announce(`Could not open local path ${target}.`);
+    }
   }
 
   async function handleSendAiMessage(ownerTabId: string, prompt: string) {
@@ -2736,6 +2928,7 @@ export function App() {
                           hiddenByLayout={false}
                           connected={isConnected}
                           navigatePathRequest={localNavRequest}
+                          revealEntryRequest={localRevealRequest}
                           refreshTrigger={localRefreshTick}
                           diffMap={diffMap}
                           onActivate={() => setActivePane("local")}
@@ -2777,6 +2970,7 @@ export function App() {
                           hiddenByLayout={false}
                           previewMode={previewMode}
                           remoteState={activeTab.remoteState}
+                          revealEntryRequest={remoteRevealRequest}
                           diffMap={diffMap}
                           onActivate={() => setActivePane("remote")}
                           onOpenSiteManager={() => setSiteManagerOpen(true)}
@@ -2894,6 +3088,7 @@ export function App() {
                     hiddenByLayout={layoutMode === "single" && activePane !== "local"}
                     connected={isConnected}
                     navigatePathRequest={localNavRequest}
+                    revealEntryRequest={localRevealRequest}
                     refreshTrigger={localRefreshTick}
                     diffMap={diffMap}
                     onActivate={() => setActivePane("local")}
@@ -2953,6 +3148,7 @@ export function App() {
                     hiddenByLayout={layoutMode === "single" && activePane !== "remote"}
                     previewMode={previewMode}
                     remoteState={activeTab.remoteState}
+                    revealEntryRequest={remoteRevealRequest}
                     diffMap={diffMap}
                     onActivate={() => setActivePane("remote")}
                     onOpenSiteManager={() => setSiteManagerOpen(true)}
@@ -3066,6 +3262,7 @@ export function App() {
               onSendMessage={(prompt) => handleSendAiMessage(activeTab.id, prompt)}
               onStopRun={() => handleStopAiRun(activeTab.id)}
               onClearChat={() => handleClearAiChat(activeTab.id)}
+              onOpenPath={(path, scope) => void handleJumpToAiPath(path, scope)}
             />
           </div>
 

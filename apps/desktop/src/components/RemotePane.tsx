@@ -57,12 +57,24 @@ export type RemotePanelState =
 type SortColumn = "name" | "size" | "modified";
 type SortDirection = "asc" | "desc";
 
+export interface RemoteRevealRequest {
+  dirPath: string;
+  name: string;
+  seq: number;
+}
+
+function normalizeCompareRemotePath(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  return trimmed || "/";
+}
+
 interface RemotePaneProps {
   active: boolean;
   hiddenOnNarrow: boolean;
   hiddenByLayout: boolean;
   previewMode: boolean;
   remoteState: RemotePanelState;
+  revealEntryRequest?: RemoteRevealRequest | null;
   diffMap: Map<string, DiffStatus>;
   onActivate: () => void;
   onOpenSiteManager: () => void;
@@ -93,6 +105,7 @@ export function RemotePane({
   hiddenByLayout,
   previewMode,
   remoteState,
+  revealEntryRequest,
   diffMap,
   onActivate,
   onOpenSiteManager,
@@ -140,6 +153,7 @@ export function RemotePane({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastActivateRef = useRef<{ path: string; at: number } | null>(null);
+  const handledRevealSeqRef = useRef(0);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -215,6 +229,42 @@ export function RemotePane({
       rowVirtualizer.scrollToOffset(0);
     }
   }, [cwd, rowVirtualizer]);
+
+  useEffect(() => {
+    if (!revealEntryRequest || revealEntryRequest.seq === handledRevealSeqRef.current) return;
+    if (remoteState.status !== "connected" || !cwd) return;
+    if (
+      normalizeCompareRemotePath(cwd) !== normalizeCompareRemotePath(revealEntryRequest.dirPath)
+    ) {
+      return;
+    }
+    if (filterText.trim()) {
+      setFilterText("");
+      return;
+    }
+    const targetLower = revealEntryRequest.name.toLowerCase();
+    const idx = visibleEntries.findIndex(
+      (entry) => entry.name === revealEntryRequest.name || entry.name.toLowerCase() === targetLower,
+    );
+    handledRevealSeqRef.current = revealEntryRequest.seq;
+    if (idx >= 0) {
+      const match = visibleEntries[idx];
+      setSelectedPaths([match.path]);
+      setFocusedIndex(idx);
+      onInspectEntry(match);
+      if (scrollRef.current) {
+        rowVirtualizer.scrollToIndex(idx, { align: "center" });
+      }
+    }
+  }, [
+    revealEntryRequest,
+    remoteState.status,
+    cwd,
+    filterText,
+    visibleEntries,
+    onInspectEntry,
+    rowVirtualizer,
+  ]);
 
   const selectedEntries = useMemo(() => {
     const set = new Set(selectedPaths);

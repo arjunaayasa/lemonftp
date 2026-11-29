@@ -675,4 +675,72 @@ describe("LemonFTP modern workstation", () => {
 
     aiSpy.mockRestore();
   });
+
+  it("jumps Local and Remote panes to clicked file and folder paths from AI messages", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Connect demo remote session (/srv/lemonftp)
+    await user.click(screen.getByRole("button", { name: /Try SFTP Sandbox/i }));
+    const trustBtn = screen.queryByRole("button", { name: /Trust and Connect/i });
+    if (trustBtn) {
+      await user.click(trustBtn);
+    }
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /nginx\.conf/i })).toBeInTheDocument();
+    });
+
+    // Open AI Assistant and configure BYOK
+    await user.click(screen.getByRole("button", { name: /Toggle AI Assistant/i }));
+    await user.click(screen.getByRole("button", { name: /Open AI Settings/i }));
+    await user.type(screen.getByLabelText(/API Key \(OS Keychain\)/i), "sk-jump-test");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    const aiReply = [
+      "File release remote berada di `/srv/lemonftp/releases/v0.2.0.tar.gz`.",
+      "Folder crate lokal ada di `C:\\workspace\\lemonftp\\crates`, dan manifest utama di `C:\\workspace\\lemonftp\\Cargo.toml`.",
+    ].join("\n\n");
+
+    const aiSpy = vi.spyOn(backend, "aiChatTurn").mockResolvedValueOnce({
+      content: aiReply,
+      tool_calls: [],
+      finish_reason: "stop",
+      model: "gpt-4.1-mini",
+    });
+
+    const promptInput = await screen.findByLabelText(/Ask AI Assistant/i);
+    await user.type(promptInput, "Dimana file release dan Cargo.toml?{enter}");
+
+    const remotePathBtn = await screen.findByRole("button", {
+      name: "/srv/lemonftp/releases/v0.2.0.tar.gz",
+    });
+    const localFolderBtn = screen.getByRole("button", {
+      name: "C:\\workspace\\lemonftp\\crates",
+    });
+    const localFileBtn = screen.getByRole("button", {
+      name: "C:\\workspace\\lemonftp\\Cargo.toml",
+    });
+
+    // Click remote file path -> Remote pane enters /srv/lemonftp/releases and selects v0.2.0.tar.gz
+    await user.click(remotePathBtn);
+    await waitFor(() => {
+      const releaseRow = screen.getByRole("option", { name: /v0\.2\.0\.tar\.gz/i });
+      expect(releaseRow).toHaveAttribute("aria-selected", "true");
+    });
+
+    // Click local folder path -> Local pane opens crates/ showing lemon-vfs
+    await user.click(localFolderBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /lemon-vfs/i })).toBeInTheDocument();
+    });
+
+    // Click local file path -> Local pane jumps back to C:\workspace\lemonftp and highlights Cargo.toml
+    await user.click(localFileBtn);
+    await waitFor(() => {
+      const cargoRow = screen.getByRole("option", { name: /Cargo\.toml/i });
+      expect(cargoRow).toHaveAttribute("aria-selected", "true");
+    });
+
+    aiSpy.mockRestore();
+  });
 });

@@ -880,6 +880,7 @@ export const backend = {
     const sess = previewSessions.get(sessionId);
     if (!sess) throw new Error("Remote session not found.");
     const { node, normalized } = resolveRemoteNode(sess, path);
+    if (node.kind !== "directory") throw new Error(`Remote path is not a directory: ${path}`);
     return toRemoteEntries(normalized, node);
   },
 

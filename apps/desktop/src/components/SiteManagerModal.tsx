@@ -204,6 +204,7 @@ export function SiteManagerModal({
                 key={site.id}
                 type="button"
                 className={`site-list-item ${form.id === site.id ? "is-active" : ""}`}
+                title={`${site.name} (${protocolLabel(site.protocol)} | ${site.host}:${site.port})`}
                 onClick={() => handleSelectSite(site)}
               >
                 <strong>{site.name}</strong>
