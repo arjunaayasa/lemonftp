@@ -1,0 +1,32 @@
+[package]
+name = "lemonftp-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "lemonftp_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+lemon-proto-cloud.workspace = true
+lemon-proto-ftp.workspace = true
+lemon-proto-sftp.workspace = true
+lemon-transfer.workspace = true
+lemon-vault.workspace = true
+lemon-vfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.13", features = [] }
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true

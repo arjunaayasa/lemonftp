@@ -1,0 +1,30 @@
+# Rust build outputs
+/target
+**/target
+Cargo.lock.bak
+
+# Node and frontend build outputs
+node_modules/
+**/node_modules/
+apps/desktop/dist/
+apps/desktop/.vite/
+*.tsbuildinfo
+
+# Tauri generated schemas
+apps/desktop/src-tauri/gen/schemas/
+
+# Local databases and runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor directories
+.vscode/*
+!.vscode/extensions.json
+.idea/
