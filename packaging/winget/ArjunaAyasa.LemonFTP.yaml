@@ -1,0 +1,40 @@
+PackageIdentifier: ArjunaAyasa.LemonFTP
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: Arjuna Ayasa Putra
+PublisherUrl: https://github.com/arjunaayasa
+PublisherSupportUrl: https://github.com/arjunaayasa/lemonftp/issues
+PackageName: LemonFTP
+PackageUrl: https://github.com/arjunaayasa/lemonftp
+License: MPL-2.0
+LicenseUrl: https://github.com/arjunaayasa/lemonftp/blob/main/LICENSE
+ShortDescription: Open-source desktop file transfer workstation for SFTP, FTP, FTPS, S3-compatible storage, and WebDAV.
+Description: >-
+  LemonFTP is an open-source desktop file transfer client built with Rust and Tauri v2.
+  It supports SFTP, FTP/FTPS, S3-compatible object storage, and WebDAV with a dual-pane explorer,
+  split code editor, interactive SSH PTY terminal, OS Keychain and encrypted vault backups,
+  directory diff, FileZilla import, and a BYOK AI Assistant.
+Tags:
+  - sftp
+  - ftp
+  - ftps
+  - s3
+  - webdav
+  - ssh
+  - file-transfer
+  - tauri
+Installers:
+  - Architecture: x64
+    InstallerType: nullsoft
+    Scope: user
+    InstallerUrl: https://github.com/arjunaayasa/lemonftp/releases/download/v0.2.0/LemonFTP_0.2.0_x64-setup.exe
+    InstallerSha256: FA9F06D7152D487006EB3E4B753E5E326A76B7C87B002679C032BCB1FD5AD4DB
+    InstallerSwitches:
+      Silent: /S
+      SilentWithProgress: /S
+  - Architecture: x64
+    InstallerType: wix
+    InstallerUrl: https://github.com/arjunaayasa/lemonftp/releases/download/v0.2.0/LemonFTP_0.2.0_x64_en-US.msi
+    InstallerSha256: 47614E2A068151492FEB785FDC9119E77E564798B763B3DD4676EA8FA81A5692
+ManifestType: singleton
+ManifestVersion: 1.6.0

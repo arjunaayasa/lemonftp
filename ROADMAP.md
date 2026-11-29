@@ -1,86 +1,57 @@
-# Peta Jalan Pengembangan LemonFTP
+# LemonFTP Development Roadmap
 
-Dokumen ini merinci tahapan pengembangan **LemonFTP** dari kerangka repositori awal hingga rilis `v1.0.0` di bawah lisensi sumber terbuka **MPL-2.0**.
-
----
-
-## Prinsip Rilis dan Gerbang Kualitas
-
-1. Setiap fase hanya menampilkan kontrol antarmuka yang benar-benar berfungsi penuh. Fitur dari fase berikutnya tidak dimasukkan sebagai tombol kosong atau menu mati di rilis sebelumnya.
-2. Sebelum satu fase dinyatakan selesai, seluruh pemeriksaan otomatis harus lulus:
-   - Rust: `cargo test --workspace` dan `cargo clippy --workspace --all-targets` dengan peringatan diperlakukan sebagai galat melalui konfigurasi lint workspace.
-   - Frontend: pemeriksaan tipe TypeScript (`pnpm typecheck`), linter, dan unit test.
-3. Setiap rilis antarmuka wajib melewati audit Delivery Gate 4 blok `antislop` (Hard Gate, Purpose-Gate, Liveliness, Craftsmanship dan Quality Locks), termasuk verifikasi rasio kontras di tema terang dan gelap, reflow pada tiga rentang lebar jendela, navigasi keyboard penuh, serta catatan bukti uji klik setiap elemen interaktif.
+This roadmap tracks LemonFTP milestones from initial foundation through `v1.0.0` under the **MPL-2.0** license.
 
 ---
 
-## Fase 0: Fondasi Repositori, Lisensi MPL-2.0, dan Shell Aplikasi
+## Release Gates
 
-**Cakupan**
-- Inisialisasi repositori Git, berkas `LICENSE` (`MPL-2.0`), `README.md` (berisi deskripsi fitur nyata yang tersedia dan panduan build lokal), `CONTRIBUTING.md`, serta `.gitignore`.
-- Pembuatan Cargo workspace (`crates/lemon-vfs`, `crates/lemon-proto-sftp`, `crates/lemon-proto-ftp`, `crates/lemon-transfer`, `crates/lemon-vault`, dan `apps/desktop/src-tauri`).
-- Setup proyek Tauri v2 + React + TypeScript + Tailwind CSS di `apps/desktop`.
-- Penerapan sistem token warna tema terang dan gelap dari `DESIGN.md`, tipografi sistem + monospace teknis, kursor pointer pada kontrol aktif, cincin fokus `:focus-visible`, dan tata letak shell Dual-Pane dengan reflow responsif.
-- Workflow GitHub Actions CI untuk lint, uji otomatis, dan uji kompilasi pada runner Windows, Linux, dan macOS.
-
-**Kriteria Selesai**
-- Aplikasi desktop dapat dibangun dan dijalankan di Windows tanpa galat konsol.
-- Pengalih tema `Terang / Gelap` bekerja penuh dan lulus cek kontras WCAG AA pada semua token.
-- Seluruh crate workspace terkompilasi bersih dan lulus `cargo test` serta `cargo clippy`.
+1. Every visible control in a release is backed by working code; no placeholder buttons or dead menus.
+2. Every release passes automated verification:
+   - Rust: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets`, and `cargo test --workspace` (`unsafe_code = "forbid"`, `clippy::all = "deny"`).
+   - Frontend: `pnpm --dir apps/desktop run typecheck`, `pnpm --dir apps/desktop run test`, and `pnpm --dir apps/desktop run build`.
+3. UI changes maintain WCAG 2.x AA contrast in both Dark and Light themes, keyboard navigation, and responsive reflow.
 
 ---
 
-## Fase 1: MVP `v0.1.0` (Transfer Harian SFTP dan FTP/FTPS)
+## Phase 0: Foundation & Shell (Completed)
 
-**Cakupan**
-- Penjelajah berkas lokal: daftar drive Windows dan direktori akar Unix, navigasi breadcrumb/path, sortir kolom, filter nama cepat, buat folder, ubah nama (`F2`), dan hapus ke Recycle Bin/Trash dengan dialog konfirmasi.
-- Quickconnect bar dan Site Manager: simpan, ubah, dan hapus profil server di SQLite dengan kredensial tersimpan di OS Keychain (`keyring`).
-- Driver SFTP (`lemon-proto-sftp`): koneksi password dan kunci privat (`Ed25519`/`RSA`/`ECDSA`), dialog verifikasi fingerprint `known_hosts` saat host baru atau berubah, serta operasi direktori lengkap.
-- Driver FTP dan FTPS (`lemon-proto-ftp`): FTP standar, Explicit FTPS (`AUTH TLS`), Implicit FTPS, mode Passive/Active, `MLSD` dengan fallback `LIST`, serta dukungan `REST` untuk resume.
-- Mesin antrean transfer (`lemon-transfer`): unggah dan unduh berkas maupun folder rekursif lewat drag-and-drop maupun keyboard (`Enter`), worker paralel per situs, jeda, lanjutkan, batalkan, ulangi, persistensi antrean di SQLite, dan dialog kebijakan konflik berkas (`Overwrite`, `Overwrite if newer`, `Resume`, `Rename`, `Skip`).
-- Panel Log Protokol real-time dengan penyensoran kredensial (`PASS [disembunyikan]`).
-- State `empty`, `loading`, dan `error` yang informatif pada panel Lokal, panel Remote, Site Manager, dan Antrean Transfer.
-
-**Kriteria Selesai**
-- Uji integrasi otomatis terhadap server uji lokal (OpenSSH SFTP dan server FTP/FTPS) lulus untuk operasi direktori, transfer rekursif, resume file terputus, dan verifikasi `known_hosts`.
-- Daftar ribuan berkas di panel Lokal dan Remote tetap mulus digulir melalui virtualisasi baris.
-- Lulus penuh Delivery Gate `antislop` beserta bukti uji klik dan navigasi keyboard pada aplikasi berjalan.
+- Cargo workspace (`lemon-vfs`, `lemon-proto-sftp`, `lemon-proto-ftp`, `lemon-transfer`, `lemon-vault`, `apps/desktop/src-tauri`) under MPL-2.0.
+- Tauri v2 + React + TypeScript + Tailwind CSS shell with Dark/Light design tokens, responsive dual-pane layout, and GitHub Actions CI.
 
 ---
 
-## Fase 2: `v0.5.0` (Produktivitas dan Migrasi dari FileZilla)
+## Phase 1: Core Transfer Workstation `v0.1.0` (Completed)
 
-**Cakupan**
-- Multi-tab sesi server sehingga pengguna dapat terhubung ke beberapa server sekaligus dalam satu jendela.
-- Bookmark direktori per profil situs dan mode *synchronized browsing* agar perpindahan subfolder di satu panel otomatis diikuti panel lawan.
-- Fitur *Edit Remote File*: mengunduh berkas ke direktori sementara terbatas izin, membuka di editor lokal pilihan pengguna, memantau penyimpanan berkas, lalu mengunggah balik ke server sesuai preferensi konfirmasi atau otomatis.
-- Importer `sitemanager.xml` milik FileZilla yang langsung memindahkan kata sandi ke OS Keychain, ditambah fitur ekspor/impor vault profil terenkripsi (`Argon2id` + `XChaCha20-Poly1305`).
-- Aturan filter pengecualian pola nama berkas (seperti `.git`, `node_modules`, `.DS_Store`) saat menyalin folder.
-- Dialog ubah izin berkas (`chmod` simbolik dan oktal) serta pembatas kecepatan unggah dan unduh per sesi.
-
-**Kriteria Selesai**
-- Pengujian impor berkas `sitemanager.xml` memastikan profil masuk ke SQLite dan seluruh kata sandi berpindah ke OS Keychain tanpa jejak plaintext.
-- Pengujian fitur *Edit Remote File* membuktikan perubahan berulang terdeteksi andal dan berkas sementara dibersihkan saat sesi ditutup.
+- Local explorer with Windows drive/root selector, breadcrumbs, column sorting, filtering, mkdir, rename, and OS Recycle Bin/Trash delete.
+- Quickconnect bar and Site Manager backed by SQLite + OS Keychain (`keyring`).
+- Pure Rust SFTP (`russh` + `russh-sftp`) with `known_hosts` TOFU dialog, plus FTP/FTPS (`suppaftp` + `rustls`, `MLSD`/`LIST`, `REST`, `SITE CHMOD`).
+- SQLite transfer queue with recursive folder transfers, pause/resume/cancel, conflict policies, ignore filters, bandwidth throttling, and redacted Protocol Logs.
 
 ---
 
-## Fase 3: `v1.0.0` (Terminal SSH, Sinkronisasi Direktori, dan Cloud Storage)
+## Phase 2: Full Workstation, Cloud Storage & BYOK AI `v0.2.0` (Current Release)
 
-**Cakupan**
-- Panel SSH Terminal terintegrasi (`russh` PTY + `xterm.js`) untuk sesi SFTP dengan opsi sinkronisasi direktori aktif saat pengguna berpindah folder di panel Remote.
-- Perbandingan direktori Lokal dan Remote berdasarkan keberadaan berkas, ukuran, dan waktu ubah, dengan penandaan teks + visual yang dapat dibaca tanpa bergantung pada warna saja.
-- Driver protokol tambahan di atas trait `RemoteFileSystem` untuk penyimpanan objek S3-compatible (AWS S3, Cloudflare R2, MinIO) dan WebDAV.
-- Paket rilis resmi bertanda tangan digital dan distribusi melalui WinGet, Scoop, Homebrew, Flatpak, dan AppImage.
-
-**Kriteria Selesai**
-- Audit keamanan menyeluruh untuk penyimpanan kunci, verifikasi sertifikat TLS/SSH, dan izin Tauri capabilities.
-- Target uji beban direktori besar (50.000+ entri) dan antrean ratusan berkas terukur langsung pada build rilis dan didokumentasikan hasilnya.
-- Paket instalasi terverifikasi dapat dipasang bersih di Windows, macOS, dan Linux.
+- Multi-tab server sessions, directory bookmarks, Synchronized Browsing, Directory Diff, and Interactive Conflict Modal.
+- Built-in Split Code Editor (`Ctrl+S` direct save & upload) and External Editor file watcher.
+- Interactive SSH PTY Terminal (`@xterm/xterm` + `FitAddon`) and SSH Agent auth (Windows OpenSSH Named Pipe / Pageant, Unix `SSH_AUTH_SOCK`).
+- Cloud storage drivers (`lemon-proto-cloud`) for S3-compatible object storage (AWS S3, Cloudflare R2, MinIO via AWS SigV4) and WebDAV.
+- Encrypted Vault Backup (`.lemonvault.json` using `Argon2id` + `XChaCha20-Poly1305`) and FileZilla `sitemanager.xml` importer.
+- BYOK AI Assistant (`Ctrl+Shift+A`) with OS Keychain API key storage, 23 live workspace tools, per-tab isolated chat sessions, full Markdown rendering, clickable path jump, and Confirm/Auto-run modes.
+- Custom frameless dark Windows installer (`lemonftp-setup`) with auto-resizing options panel, plus Scoop, WinGet, and Docker web preview packaging.
 
 ---
 
-## Ruang Lingkup yang Sengaja Ditunda dari MVP (`Non-Goals v0.1.0`)
+## Phase 3: `v1.0.0` Hardening & Multi-Platform Distribution (Planned)
 
-- Aplikasi server FTP/SFTP: LemonFTP dirancang khusus sebagai aplikasi *client*, bukan pengganti FileZilla Server.
-- Sinkronisasi cloud profil terpusat oleh pihak ketiga: seluruh profil dan kredensial tetap berada di perangkat pengguna, dengan pemindahan antar perangkat melalui berkas vault terenkripsi milik pengguna sendiri.
-- Terminal SSH bawaan, perbandingan diff direktori, S3-compatible, dan WebDAV: ditunda hingga Fase 3 agar `v0.1.0` selesai rapi dan seluruh tombol yang tampil pada MVP berfungsi nyata.
+- Code-signed releases for Windows (Authenticode), macOS (Developer ID notarized universal `.dmg`), and Linux (`.AppImage`, `.deb`, Flatpak).
+- Large-directory stress benchmarks (50,000+ entries) and transfer throughput telemetry.
+- Independent security audit of vault encryption, `known_hosts`/TLS certificate verification, and Tauri capability boundaries.
+- Official registry submissions to Scoop Extras, WinGet Community, and Homebrew Cask.
+
+---
+
+## Non-Goals
+
+- **Server daemon**: LemonFTP is strictly a desktop client, not an FTP/SFTP server.
+- **Mandatory cloud sync account**: All site profiles, credentials, and AI keys stay local on the user's machine; moving between devices uses user-controlled encrypted `.lemonvault.json` archives.

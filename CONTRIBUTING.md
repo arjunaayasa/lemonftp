@@ -1,30 +1,33 @@
-# Panduan Kontribusi LemonFTP
+# Contributing to LemonFTP
 
-Kontribusi kode, pengujian, pelaporan bug, dan perbaikan dokumentasi untuk LemonFTP diterima melalui pull request di repositori ini.
+Code contributions, bug reports, tests, and documentation improvements are welcome via pull requests.
 
-## Lisensi Kontribusi
+## Contribution License
 
-Seluruh kontribusi terhadap LemonFTP berada di bawah lisensi **Mozilla Public License 2.0 (MPL-2.0)**. Dengan mengirimkan pull request, Anda menyatakan bahwa perubahan tersebut boleh didistribusikan di bawah MPL-2.0.
+All contributions to LemonFTP are licensed under the **Mozilla Public License 2.0 (MPL-2.0)**. By submitting a pull request, you agree that your changes may be distributed under MPL-2.0.
 
-## Struktur Ruang Kerja
+## Workspace Layout
 
-- `crates/lemon-vfs`: Trait `RemoteFileSystem`, tipe model entri, dan utilitas sistem berkas lokal.
-- `crates/lemon-proto-sftp`: Logika SFTP, verifikasi `known_hosts`, dan penyensoran log.
-- `crates/lemon-proto-ftp`: Parser `MLSD`/`LIST`, penyensoran perintah `PASS`, dan driver FTP/FTPS.
-- `crates/lemon-transfer`: Mesin antrean berbasis SQLite dan kebijakan konflik berkas.
-- `crates/lemon-vault`: Penyimpanan profil situs di SQLite dan abstraksi penyimpanan rahasia.
-- `apps/desktop`: Aplikasi desktop Tauri v2 (`src-tauri/`) dan antarmuka React/TypeScript (`src/`).
+- `crates/lemon-vfs`: `RemoteFileSystem` trait, shared entry models, and local filesystem utilities.
+- `crates/lemon-proto-sftp`: Async SFTP/SSH driver (`russh` + `russh-sftp`), SSH Agent support, `known_hosts` verification, and interactive PTY shell.
+- `crates/lemon-proto-ftp`: Async FTP and FTPS driver (`suppaftp` + `rustls`), `MLSD`/`LIST` parser, and `PASS` redaction.
+- `crates/lemon-proto-cloud`: S3-compatible (AWS SigV4) and WebDAV drivers.
+- `crates/lemon-transfer`: SQLite transfer queue, per-site parallel worker pool, directory diff, and conflict policies.
+- `crates/lemon-vault`: SQLite site profiles, OS Keychain secret storage, `Argon2id` + `XChaCha20-Poly1305` encrypted vault backup, and FileZilla XML importer.
+- `apps/desktop`: Tauri v2 desktop application (`src-tauri/`) and React/TypeScript frontend (`src/`).
+- `apps/installer`: Custom frameless Windows setup wrapper (`lemonftp-setup`).
 
-## Standar Kode dan Antarmuka
+## Code & UI Standards
 
-1. Ikuti spesifikasi warna, kontras WCAG 2.x AA, tipografi, tata letak responsif, dan navigasi keyboard pada [DESIGN.md](DESIGN.md).
-2. Pastikan setiap tombol, tab, input, dan dialog yang ditambahkan benar-benar berfungsi penuh. Jangan mengirimkan kontrol mati.
-3. Jaga komentar kode tetap ringkas (1 sampai 2 baris) khusus untuk aturan protokol, asumsi konkurensi, atau batasan keamanan. Hindari komentar pemisah dekoratif atau narasi yang hanya mengulang kode.
-4. Jangan menyimpan kata sandi atau kunci privat dalam teks biasa ke berkas konfigurasi, SQLite, maupun log protokol.
+1. Follow the color tokens, WCAG 2.x AA contrast pairs, typography, responsive reflow, and keyboard navigation guidelines in [DESIGN.md](DESIGN.md).
+2. Every button, tab, input, and dialog must be wired to real functionality. Do not ship placeholder controls.
+3. Keep code comments brief (1 to 2 lines) and reserved for protocol rules, concurrency assumptions, or security boundaries.
+4. Never store passwords, API keys, or private keys in plaintext inside config files, SQLite tables, or protocol logs.
+5. Respect workspace Rust lints (`unsafe_code = "forbid"` and `clippy::all = "deny"`).
 
-## Pemeriksaan Wajib Sebelum Pull Request
+## Required Checks Before Opening a Pull Request
 
-Jalankan seluruh perintah berikut dan pastikan semuanya lulus tanpa peringatan:
+Run all commands below and verify every check passes with zero warnings:
 
 ```bash
 cargo fmt --all -- --check

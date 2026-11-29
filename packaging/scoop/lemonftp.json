@@ -1,0 +1,39 @@
+{
+    "version": "0.2.0",
+    "description": "Open-source desktop file transfer workstation for SFTP, FTP, FTPS, S3-compatible storage, and WebDAV with built-in Code Editor, SSH PTY terminal, and BYOK AI Assistant.",
+    "homepage": "https://github.com/arjunaayasa/lemonftp",
+    "license": "MPL-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/arjunaayasa/lemonftp/releases/download/v0.2.0/LemonFTP_0.2.0_x64-setup.exe#/setup.exe",
+            "hash": "fa9f06d7152d487006eb3e4b753e5e326a76b7c87b002679c032bcb1fd5ad4db"
+        }
+    },
+    "installer": {
+        "args": [
+            "/S",
+            "/D=$dir"
+        ]
+    },
+    "uninstaller": {
+        "file": "uninstall.exe",
+        "args": [
+            "/S"
+        ]
+    },
+    "bin": "lemonftp-desktop.exe",
+    "shortcuts": [
+        [
+            "lemonftp-desktop.exe",
+            "LemonFTP"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/arjunaayasa/lemonftp/releases/download/v$version/LemonFTP_$version_x64-setup.exe#/setup.exe"
+            }
+        }
+    }
+}
