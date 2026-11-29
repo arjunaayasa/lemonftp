@@ -36,6 +36,7 @@ export interface PendingAiApproval {
 
 interface AiAssistantPanelProps {
   open: boolean;
+  sessionLabel: string;
   config: AiConfig;
   workspace: AiWorkspaceSnapshot;
   messages: AiUiMessage[];
@@ -71,7 +72,7 @@ function renderFormattedText(text: string) {
         </pre>
       );
     }
-    const inlineParts = seg.split(/(`[^`\n]+`)/g);
+    const inlineParts = seg.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
     return (
       <span key={idx} className="ai-text-chunk">
         {inlineParts.map((part, pIdx) =>
@@ -79,6 +80,8 @@ function renderFormattedText(text: string) {
             <code key={pIdx} className="ai-inline-code font-mono-tech">
               {part.slice(1, -1)}
             </code>
+          ) : part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+            <strong key={pIdx}>{part.slice(2, -2)}</strong>
           ) : (
             <span key={pIdx}>{part}</span>
           ),
@@ -90,6 +93,7 @@ function renderFormattedText(text: string) {
 
 export function AiAssistantPanel({
   open,
+  sessionLabel,
   config,
   workspace,
   messages,
@@ -634,8 +638,18 @@ export function AiAssistantPanel({
                 onChange={(event) => setPromptDraft(event.target.value)}
               />
               <div className="ai-composer-bar">
-                <span className="file-cell-secondary font-mono-tech" style={{ fontSize: "0.7rem" }}>
-                  {workspace.connected ? workspace.remoteCwd ?? "/" : "Local only"}
+                <span
+                  className="file-cell-secondary font-mono-tech"
+                  style={{ fontSize: "0.7rem", minWidth: 0, flex: 1 }}
+                  title={
+                    workspace.connected
+                      ? `${sessionLabel}: ${workspace.remoteCwd ?? "/"}`
+                      : `${sessionLabel}: Local only`
+                  }
+                >
+                  {workspace.connected
+                    ? `${sessionLabel}: ${workspace.remoteCwd ?? "/"}`
+                    : `${sessionLabel} (Local only)`}
                 </span>
                 {busy ? (
                   <button

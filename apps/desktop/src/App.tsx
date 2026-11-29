@@ -284,9 +284,11 @@ export function App() {
     auto_approve_mutations: false,
     has_api_key: false,
   });
-  const [aiUiMessages, setAiUiMessages] = useState<AiUiMessage[]>([]);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [pendingAiApproval, setPendingAiApproval] = useState<PendingAiApproval | null>(null);
+  const [aiUiMessagesByTab, setAiUiMessagesByTab] = useState<Record<string, AiUiMessage[]>>({});
+  const [aiBusyByTab, setAiBusyByTab] = useState<Record<string, boolean>>({});
+  const [pendingAiApprovalByTab, setPendingAiApprovalByTab] = useState<
+    Record<string, PendingAiApproval | null>
+  >({});
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [siteManagerOpen, setSiteManagerOpen] = useState(false);
@@ -349,8 +351,8 @@ export function App() {
   const lastConnectInputRef = useRef<Map<string, ConnectSessionInput>>(new Map());
   const remoteNavSeqRef = useRef<Map<string, number>>(new Map());
   const syncGuardRef = useRef(false);
-  const aiHistoryRef = useRef<AiChatMessage[]>([]);
-  const aiRunTokenRef = useRef(0);
+  const aiHistoryByTabRef = useRef<Map<string, AiChatMessage[]>>(new Map());
+  const aiRunTokenByTabRef = useRef<Map<string, number>>(new Map());
   const previewMode = !isTauriRuntime();
 
   const activeTab = useMemo(
@@ -359,6 +361,7 @@ export function App() {
   );
 
   const liveStateRef = useRef({
+    tabs,
     activeTab,
     localCurrentPath,
     inspectedItem,
@@ -367,6 +370,7 @@ export function App() {
     conflictMode,
   });
   liveStateRef.current = {
+    tabs,
     activeTab,
     localCurrentPath,
     inspectedItem,
@@ -551,6 +555,27 @@ export function App() {
     }
     lastConnectInputRef.current.delete(tabId);
     remoteNavSeqRef.current.delete(tabId);
+    aiRunTokenByTabRef.current.set(tabId, (aiRunTokenByTabRef.current.get(tabId) ?? 0) + 1);
+    aiHistoryByTabRef.current.delete(tabId);
+    const pendingForTab = pendingAiApprovalByTab[tabId];
+    if (pendingForTab) {
+      pendingForTab.resolve("reject");
+    }
+    setAiUiMessagesByTab((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setAiBusyByTab((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setPendingAiApprovalByTab((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
     const remaining = tabs.filter((t) => t.id !== tabId);
     setTabs(remaining);
     if (activeTabId === tabId) {
@@ -689,11 +714,14 @@ export function App() {
 
   async function handleNavigateRemote(
     path: string,
-    options?: { allowAutoReconnect?: boolean; skipSync?: boolean },
+    options?: { allowAutoReconnect?: boolean; skipSync?: boolean; tabId?: string },
   ): Promise<boolean> {
-    if (activeTab.remoteState.status !== "connected") return false;
-    const tabId = activeTab.id;
-    const { sessionId, cwd: previousRemoteCwd } = activeTab.remoteState;
+    const targetTab = options?.tabId
+      ? liveStateRef.current.tabs.find((t) => t.id === options.tabId) ?? activeTab
+      : activeTab;
+    if (targetTab.remoteState.status !== "connected") return false;
+    const tabId = targetTab.id;
+    const { sessionId, cwd: previousRemoteCwd } = targetTab.remoteState;
     const seq = (remoteNavSeqRef.current.get(tabId) ?? 0) + 1;
     remoteNavSeqRef.current.set(tabId, seq);
 
@@ -1525,12 +1553,15 @@ export function App() {
     });
   }
 
-  function getAiWorkspaceSnapshot(): AiWorkspaceSnapshot {
+  function getAiWorkspaceSnapshot(tabId?: string): AiWorkspaceSnapshot {
     const live = liveStateRef.current;
-    const remote = live.activeTab.remoteState;
+    const targetTab = tabId
+      ? live.tabs.find((t) => t.id === tabId) ?? live.activeTab
+      : live.activeTab;
+    const remote = targetTab.remoteState;
     return {
       connected: remote.status === "connected",
-      protocol: live.activeTab.quickconnect.protocol,
+      protocol: targetTab.quickconnect.protocol,
       remoteTarget: remote.status === "connected" ? remote.target : null,
       remoteCwd: remote.status === "connected" ? remote.cwd : null,
       localCwd: live.localCurrentPath,
@@ -1555,8 +1586,10 @@ export function App() {
     return base ? joinLocalPath(base, trimmed) : trimmed;
   }
 
-  function resolveAiRemotePath(rawPath: string): string {
-    const remote = liveStateRef.current.activeTab.remoteState;
+  function resolveAiRemotePath(tabId: string, rawPath: string): string {
+    const targetTab =
+      liveStateRef.current.tabs.find((t) => t.id === tabId) ?? liveStateRef.current.activeTab;
+    const remote = targetTab.remoteState;
     const cwd = remote.status === "connected" ? remote.cwd : "/";
     const trimmed = rawPath.trim();
     if (!trimmed) return cwd;
@@ -1585,27 +1618,33 @@ export function App() {
     );
   }
 
-  async function executeAiTool(call: AiToolCall): Promise<string> {
+  async function executeAiTool(ownerTabId: string, call: AiToolCall): Promise<string> {
     const args = call.arguments ?? {};
     const strArg = (key: string) => (typeof args[key] === "string" ? args[key].trim() : "");
     const live = liveStateRef.current;
-    const remote = live.activeTab.remoteState;
+    const ownerTab = live.tabs.find((t) => t.id === ownerTabId);
+    if (!ownerTab) {
+      throw new Error("The session tab for this AI conversation was closed.");
+    }
+    const remote = ownerTab.remoteState;
 
     const requireRemote = () => {
       if (remote.status !== "connected") {
-        throw new Error("No active remote server connection. Ask the user to connect first.");
+        throw new Error(
+          `Session "${ownerTab.title}" is not connected to a remote server. Ask the user to connect first.`,
+        );
       }
       return remote;
     };
 
     switch (call.name) {
       case "get_workspace_context": {
-        return JSON.stringify(getAiWorkspaceSnapshot(), null, 2);
+        return JSON.stringify(getAiWorkspaceSnapshot(ownerTabId), null, 2);
       }
 
       case "list_remote_dir": {
         const conn = requireRemote();
-        const target = strArg("path") ? resolveAiRemotePath(strArg("path")) : conn.cwd;
+        const target = strArg("path") ? resolveAiRemotePath(ownerTabId, strArg("path")) : conn.cwd;
         const entries = await backend.listRemoteDir(conn.sessionId, target);
         const capped = entries.slice(0, 150).map((e) => ({
           name: e.name,
@@ -1623,7 +1662,7 @@ export function App() {
 
       case "read_remote_file": {
         const conn = requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
         const file = await backend.readRemoteFile(conn.sessionId, target);
         if (file.is_binary) {
           return JSON.stringify({ path: target, is_binary: true, size: file.size });
@@ -1681,15 +1720,17 @@ export function App() {
         const localDir = strArg("local_dir")
           ? resolveAiLocalPath(strArg("local_dir"))
           : live.localCurrentPath;
-        const remoteDir = strArg("remote_dir") ? resolveAiRemotePath(strArg("remote_dir")) : conn.cwd;
+        const remoteDir = strArg("remote_dir")
+          ? resolveAiRemotePath(ownerTabId, strArg("remote_dir"))
+          : conn.cwd;
         const diffs = await backend.compareDirectories(conn.sessionId, localDir, remoteDir);
         return JSON.stringify({ local_dir: localDir, remote_dir: remoteDir, diffs }, null, 2);
       }
 
       case "navigate_remote": {
         requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
-        const ok = await handleNavigateRemote(target, { skipSync: true });
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
+        const ok = await handleNavigateRemote(target, { skipSync: true, tabId: ownerTabId });
         if (!ok) throw new Error(`Failed to navigate remote pane to ${target}`);
         return JSON.stringify({ ok: true, remote_cwd: target });
       }
@@ -1706,7 +1747,7 @@ export function App() {
         const rawPath = strArg("path");
         if (scope === "remote") {
           requireRemote();
-          const target = resolveAiRemotePath(rawPath);
+          const target = resolveAiRemotePath(ownerTabId, rawPath);
           const name = target.split("/").filter(Boolean).pop() ?? target;
           await handleOpenRemoteEditor({
             name,
@@ -1728,7 +1769,7 @@ export function App() {
 
       case "patch_remote_file": {
         const conn = requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
         const find = typeof args.find === "string" ? args.find : "";
         const replace = typeof args.replace === "string" ? args.replace : "";
         const replaceAll = Boolean(args.replace_all);
@@ -1743,7 +1784,7 @@ export function App() {
           : loaded.content.replace(find, () => replace);
         const written = await backend.writeRemoteFile(conn.sessionId, target, updated);
         syncOpenEditorAfterAiWrite("remote", target, updated, written);
-        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await handleNavigateRemote(conn.cwd, { skipSync: true, tabId: ownerTabId });
         await refreshQueueAndLogs();
         announce(`AI edited remote file ${target}.`);
         return JSON.stringify({ ok: true, path: target, bytes_written: written });
@@ -1751,11 +1792,11 @@ export function App() {
 
       case "write_remote_file": {
         const conn = requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
         const content = typeof args.content === "string" ? args.content : "";
         const written = await backend.writeRemoteFile(conn.sessionId, target, content);
         syncOpenEditorAfterAiWrite("remote", target, content, written);
-        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await handleNavigateRemote(conn.cwd, { skipSync: true, tabId: ownerTabId });
         await refreshQueueAndLogs();
         announce(`AI wrote remote file ${target}.`);
         return JSON.stringify({ ok: true, path: target, bytes_written: written });
@@ -1796,8 +1837,8 @@ export function App() {
 
       case "move_remote": {
         const conn = requireRemote();
-        const fromPath = resolveAiRemotePath(strArg("from_path"));
-        const toPath = resolveAiRemotePath(strArg("to_path"));
+        const fromPath = resolveAiRemotePath(ownerTabId, strArg("from_path"));
+        const toPath = resolveAiRemotePath(ownerTabId, strArg("to_path"));
         await backend.remoteRename(conn.sessionId, fromPath, toPath);
         const nextName = toPath.split("/").filter(Boolean).pop() ?? toPath;
         setEditorDocs((prev) =>
@@ -1807,7 +1848,7 @@ export function App() {
               : d,
           ),
         );
-        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await handleNavigateRemote(conn.cwd, { skipSync: true, tabId: ownerTabId });
         await refreshQueueAndLogs();
         announce(`AI moved ${fromPath} to ${toPath}.`);
         return JSON.stringify({ ok: true, from_path: fromPath, to_path: toPath });
@@ -1825,9 +1866,9 @@ export function App() {
 
       case "create_remote_folder": {
         const conn = requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
         await backend.remoteMkdir(conn.sessionId, target);
-        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await handleNavigateRemote(conn.cwd, { skipSync: true, tabId: ownerTabId });
         await refreshQueueAndLogs();
         announce(`AI created remote folder ${target}.`);
         return JSON.stringify({ ok: true, path: target });
@@ -1847,9 +1888,9 @@ export function App() {
 
       case "delete_remote": {
         const conn = requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
         await backend.remoteDelete(conn.sessionId, target, Boolean(args.is_dir));
-        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await handleNavigateRemote(conn.cwd, { skipSync: true, tabId: ownerTabId });
         await refreshQueueAndLogs();
         announce(`AI deleted remote item ${target}.`);
         return JSON.stringify({ ok: true, deleted: target });
@@ -1872,13 +1913,13 @@ export function App() {
         const localPath = resolveAiLocalPath(strArg("local_path"));
         const fileName = localPath.split(/[\\/]/).filter(Boolean).pop() ?? "file";
         const remotePath = strArg("remote_path")
-          ? resolveAiRemotePath(strArg("remote_path"))
+          ? resolveAiRemotePath(ownerTabId, strArg("remote_path"))
           : joinRemotePath(conn.cwd, fileName);
         const preview = await backend.readLocalPreview(localPath).catch(() => null);
         const policy: ConflictPolicy =
           live.conflictMode === "ask" ? "overwrite_if_newer" : live.conflictMode;
         const job = await backend.queueEnqueue(conn.sessionId, {
-          site_id: live.activeTab.siteId ?? live.activeTab.title,
+          site_id: ownerTab.siteId ?? ownerTab.title,
           direction: "upload",
           local_path: localPath,
           remote_path: remotePath,
@@ -1893,7 +1934,7 @@ export function App() {
 
       case "download_file": {
         const conn = requireRemote();
-        const remotePath = resolveAiRemotePath(strArg("remote_path"));
+        const remotePath = resolveAiRemotePath(ownerTabId, strArg("remote_path"));
         const fileName = remotePath.split("/").filter(Boolean).pop() ?? "file";
         const localPath = strArg("local_path")
           ? resolveAiLocalPath(strArg("local_path"))
@@ -1901,7 +1942,7 @@ export function App() {
         const policy: ConflictPolicy =
           live.conflictMode === "ask" ? "overwrite_if_newer" : live.conflictMode;
         const job = await backend.queueEnqueue(conn.sessionId, {
-          site_id: live.activeTab.siteId ?? live.activeTab.title,
+          site_id: ownerTab.siteId ?? ownerTab.title,
           direction: "download",
           local_path: localPath,
           remote_path: remotePath,
@@ -1916,14 +1957,14 @@ export function App() {
 
       case "chmod_remote": {
         const conn = requireRemote();
-        const target = resolveAiRemotePath(strArg("path"));
+        const target = resolveAiRemotePath(ownerTabId, strArg("path"));
         const octalRaw = strArg("mode_octal").replace(/^0o/i, "");
         const mode = Number.parseInt(octalRaw, 8);
         if (!Number.isInteger(mode) || mode < 0 || mode > 0o7777) {
           throw new Error(`Invalid octal permission mode: "${strArg("mode_octal")}"`);
         }
         await backend.remoteChmod(conn.sessionId, target, mode);
-        await handleNavigateRemote(conn.cwd, { skipSync: true });
+        await handleNavigateRemote(conn.cwd, { skipSync: true, tabId: ownerTabId });
         await refreshQueueAndLogs();
         announce(`AI updated permissions on ${target} to ${octalRaw}.`);
         return JSON.stringify({ ok: true, path: target, mode_octal: octalRaw });
@@ -1931,11 +1972,11 @@ export function App() {
 
       case "run_remote_command": {
         const conn = requireRemote();
-        if (live.activeTab.quickconnect.protocol !== "sftp") {
+        if (ownerTab.quickconnect.protocol !== "sftp") {
           throw new Error("Remote shell execution requires an SFTP (SSH) session.");
         }
         const command = strArg("command");
-        const cwd = strArg("cwd") ? resolveAiRemotePath(strArg("cwd")) : conn.cwd;
+        const cwd = strArg("cwd") ? resolveAiRemotePath(ownerTabId, strArg("cwd")) : conn.cwd;
         const res = await backend.remoteExec(conn.sessionId, command, cwd);
         return JSON.stringify({
           exit_code: res.exit_code,
@@ -1949,9 +1990,12 @@ export function App() {
     }
   }
 
-  function requestAiApproval(call: AiToolCall): Promise<"approve" | "approve_all" | "reject"> {
+  function requestAiApproval(
+    tabId: string,
+    call: AiToolCall,
+  ): Promise<"approve" | "approve_all" | "reject"> {
     return new Promise((resolve) => {
-      setPendingAiApproval({ call, resolve });
+      setPendingAiApprovalByTab((prev) => ({ ...prev, [tabId]: { call, resolve } }));
     });
   }
 
@@ -1962,51 +2006,68 @@ export function App() {
     announce(`Saved AI settings (${saved.model}).`);
   }
 
-  function handleStopAiRun() {
-    aiRunTokenRef.current += 1;
-    if (pendingAiApproval) {
-      const resolver = pendingAiApproval.resolve;
-      setPendingAiApproval(null);
-      resolver("reject");
+  function handleStopAiRun(tabId: string) {
+    aiRunTokenByTabRef.current.set(tabId, (aiRunTokenByTabRef.current.get(tabId) ?? 0) + 1);
+    const pending = pendingAiApprovalByTab[tabId];
+    if (pending) {
+      setPendingAiApprovalByTab((prev) => ({ ...prev, [tabId]: null }));
+      pending.resolve("reject");
     }
-    setAiBusy(false);
+    setAiBusyByTab((prev) => ({ ...prev, [tabId]: false }));
     announce("Stopped AI Assistant run.");
   }
 
-  function handleClearAiChat() {
-    aiRunTokenRef.current += 1;
-    aiHistoryRef.current = [];
-    setAiUiMessages([]);
-    setPendingAiApproval(null);
-    setAiBusy(false);
+  function handleClearAiChat(tabId: string) {
+    aiRunTokenByTabRef.current.set(tabId, (aiRunTokenByTabRef.current.get(tabId) ?? 0) + 1);
+    aiHistoryByTabRef.current.set(tabId, []);
+    const pending = pendingAiApprovalByTab[tabId];
+    if (pending) {
+      pending.resolve("reject");
+    }
+    setAiUiMessagesByTab((prev) => ({ ...prev, [tabId]: [] }));
+    setPendingAiApprovalByTab((prev) => ({ ...prev, [tabId]: null }));
+    setAiBusyByTab((prev) => ({ ...prev, [tabId]: false }));
   }
 
-  async function handleSendAiMessage(prompt: string) {
-    const runToken = aiRunTokenRef.current + 1;
-    aiRunTokenRef.current = runToken;
-    setAiBusy(true);
+  async function handleSendAiMessage(ownerTabId: string, prompt: string) {
+    const runToken = (aiRunTokenByTabRef.current.get(ownerTabId) ?? 0) + 1;
+    aiRunTokenByTabRef.current.set(ownerTabId, runToken);
+    setAiBusyByTab((prev) => ({ ...prev, [ownerTabId]: true }));
+
+    const appendUiMsg = (msg: AiUiMessage) => {
+      setAiUiMessagesByTab((prev) => ({
+        ...prev,
+        [ownerTabId]: [...(prev[ownerTabId] ?? []), msg],
+      }));
+    };
+
+    const appendHistory = (msg: AiChatMessage) => {
+      const existing = aiHistoryByTabRef.current.get(ownerTabId) ?? [];
+      aiHistoryByTabRef.current.set(ownerTabId, [...existing, msg]);
+    };
 
     const userMsgId = `ai-u-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
-    setAiUiMessages((prev) => [...prev, { id: userMsgId, role: "user", content: prompt }]);
-    aiHistoryRef.current = [...aiHistoryRef.current, { role: "user", content: prompt }];
+    appendUiMsg({ id: userMsgId, role: "user", content: prompt });
+    appendHistory({ role: "user", content: prompt });
 
     let approveAllThisRun = liveStateRef.current.aiConfig.auto_approve_mutations;
     const MAX_AGENT_STEPS = 8;
 
     try {
       for (let step = 0; step < MAX_AGENT_STEPS; step += 1) {
-        if (aiRunTokenRef.current !== runToken) break;
+        if (aiRunTokenByTabRef.current.get(ownerTabId) !== runToken) break;
 
         const systemMsg: AiChatMessage = {
           role: "system",
-          content: buildAiSystemPrompt(getAiWorkspaceSnapshot()),
+          content: buildAiSystemPrompt(getAiWorkspaceSnapshot(ownerTabId)),
         };
 
+        const historySlice = (aiHistoryByTabRef.current.get(ownerTabId) ?? []).slice(-24);
         const response = await backend.aiChatTurn(
-          [systemMsg, ...aiHistoryRef.current.slice(-24)],
+          [systemMsg, ...historySlice],
           AI_TOOL_DEFINITIONS,
         );
-        if (aiRunTokenRef.current !== runToken) break;
+        if (aiRunTokenByTabRef.current.get(ownerTabId) !== runToken) break;
 
         const assistantMsgId = `ai-a-${Date.now()}-${step}-${Math.random().toString(16).slice(2, 6)}`;
         const initialToolRecords: AiToolExecutionRecord[] = response.tool_calls.map((tc) => ({
@@ -2016,24 +2077,18 @@ export function App() {
           result: "",
         }));
 
-        setAiUiMessages((prev) => [
-          ...prev,
-          {
-            id: assistantMsgId,
-            role: "assistant",
-            content: response.content,
-            tools: initialToolRecords.length > 0 ? initialToolRecords : undefined,
-          },
-        ]);
+        appendUiMsg({
+          id: assistantMsgId,
+          role: "assistant",
+          content: response.content,
+          tools: initialToolRecords.length > 0 ? initialToolRecords : undefined,
+        });
 
-        aiHistoryRef.current = [
-          ...aiHistoryRef.current,
-          {
-            role: "assistant",
-            content: response.content,
-            tool_calls: response.tool_calls,
-          },
-        ];
+        appendHistory({
+          role: "assistant",
+          content: response.content,
+          tool_calls: response.tool_calls,
+        });
 
         if (response.tool_calls.length === 0) {
           break;
@@ -2044,8 +2099,9 @@ export function App() {
           status: AiToolExecutionRecord["status"],
           result: string,
         ) => {
-          setAiUiMessages((prev) =>
-            prev.map((m) =>
+          setAiUiMessagesByTab((prev) => ({
+            ...prev,
+            [ownerTabId]: (prev[ownerTabId] ?? []).map((m) =>
               m.id === assistantMsgId && m.tools
                 ? {
                     ...m,
@@ -2055,18 +2111,18 @@ export function App() {
                   }
                 : m,
             ),
-          );
+          }));
         };
 
         for (let idx = 0; idx < response.tool_calls.length; idx += 1) {
-          if (aiRunTokenRef.current !== runToken) break;
+          if (aiRunTokenByTabRef.current.get(ownerTabId) !== runToken) break;
           const tc = response.tool_calls[idx];
           const recordId = initialToolRecords[idx].id;
 
           if (isMutatingAiTool(tc.name) && !approveAllThisRun) {
-            const decision = await requestAiApproval(tc);
-            setPendingAiApproval(null);
-            if (aiRunTokenRef.current !== runToken) break;
+            const decision = await requestAiApproval(ownerTabId, tc);
+            setPendingAiApprovalByTab((prev) => ({ ...prev, [ownerTabId]: null }));
+            if (aiRunTokenByTabRef.current.get(ownerTabId) !== runToken) break;
             if (decision === "approve_all") {
               approveAllThisRun = true;
             } else if (decision === "reject") {
@@ -2075,64 +2131,52 @@ export function App() {
                 message: "User declined this action.",
               });
               updateToolRecord(recordId, "rejected", rejectMsg);
-              aiHistoryRef.current = [
-                ...aiHistoryRef.current,
-                {
-                  role: "tool",
-                  content: rejectMsg,
-                  tool_call_id: tc.id,
-                  tool_name: tc.name,
-                },
-              ];
+              appendHistory({
+                role: "tool",
+                content: rejectMsg,
+                tool_call_id: tc.id,
+                tool_name: tc.name,
+              });
               continue;
             }
           }
 
           try {
-            const output = await executeAiTool(tc);
+            const output = await executeAiTool(ownerTabId, tc);
             updateToolRecord(recordId, "done", output);
-            aiHistoryRef.current = [
-              ...aiHistoryRef.current,
-              {
-                role: "tool",
-                content: output,
-                tool_call_id: tc.id,
-                tool_name: tc.name,
-              },
-            ];
+            appendHistory({
+              role: "tool",
+              content: output,
+              tool_call_id: tc.id,
+              tool_name: tc.name,
+            });
           } catch (toolErr) {
             const errText = toolErr instanceof Error ? toolErr.message : String(toolErr);
             const errPayload = JSON.stringify({ error: errText });
             updateToolRecord(recordId, "error", errText);
-            aiHistoryRef.current = [
-              ...aiHistoryRef.current,
-              {
-                role: "tool",
-                content: errPayload,
-                tool_call_id: tc.id,
-                tool_name: tc.name,
-              },
-            ];
+            appendHistory({
+              role: "tool",
+              content: errPayload,
+              tool_call_id: tc.id,
+              tool_name: tc.name,
+            });
           }
         }
       }
     } catch (err) {
-      if (aiRunTokenRef.current === runToken) {
+      if (aiRunTokenByTabRef.current.get(ownerTabId) === runToken) {
         const msg = err instanceof Error ? err.message : String(err);
-        setAiUiMessages((prev) => [
-          ...prev,
-          {
-            id: `ai-err-${Date.now()}`,
-            role: "error",
-            content: msg,
-          },
-        ]);
+        appendUiMsg({
+          id: `ai-err-${Date.now()}`,
+          role: "error",
+          content: msg,
+        });
         announce(`AI Assistant error: ${msg}`);
       }
     } finally {
-      if (aiRunTokenRef.current === runToken) {
-        setAiBusy(false);
-        setPendingAiApproval(null);
+      if (aiRunTokenByTabRef.current.get(ownerTabId) === runToken) {
+        setAiBusyByTab((prev) => ({ ...prev, [ownerTabId]: false }));
+        setPendingAiApprovalByTab((prev) => ({ ...prev, [ownerTabId]: null }));
       }
     }
   }
@@ -3010,17 +3054,18 @@ export function App() {
 
             <AiAssistantPanel
               open={aiOpen}
+              sessionLabel={activeTab.title}
               config={aiConfig}
-              workspace={getAiWorkspaceSnapshot()}
-              messages={aiUiMessages}
-              busy={aiBusy}
-              pendingApproval={pendingAiApproval}
+              workspace={getAiWorkspaceSnapshot(activeTab.id)}
+              messages={aiUiMessagesByTab[activeTab.id] ?? []}
+              busy={Boolean(aiBusyByTab[activeTab.id])}
+              pendingApproval={pendingAiApprovalByTab[activeTab.id] ?? null}
               onClose={() => setAiOpen(false)}
               onSaveConfig={handleSaveAiConfig}
               onTestConnection={() => backend.aiTestConnection()}
-              onSendMessage={handleSendAiMessage}
-              onStopRun={handleStopAiRun}
-              onClearChat={handleClearAiChat}
+              onSendMessage={(prompt) => handleSendAiMessage(activeTab.id, prompt)}
+              onStopRun={() => handleStopAiRun(activeTab.id)}
+              onClearChat={() => handleClearAiChat(activeTab.id)}
             />
           </div>
 

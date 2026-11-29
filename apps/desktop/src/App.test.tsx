@@ -610,6 +610,19 @@ describe("LemonFTP modern workstation", () => {
     const editor = await screen.findByLabelText(/Code editor for nginx\.conf/i);
     expect(editor).toHaveValue("server {\n  listen 8443 ssl;\n  root /srv/lemonftp/public;\n}\n");
 
+    // Switching to a new Session 2 switches to a separate, clean AI chat for Session 2
+    await user.click(screen.getByRole("button", { name: /New session tab/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/updated nginx\.conf to 8443 ssl/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Session 2 \(Local only\)/i)).toBeInTheDocument();
+    });
+
+    // Switching back to sandbox.lemonftp.local restores Session 1's AI chat intact
+    await user.click(screen.getByRole("tab", { name: /sandbox\.lemonftp\.local/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/updated nginx\.conf to 8443 ssl/i)).toBeInTheDocument();
+    });
+
     aiSpy.mockRestore();
   });
 });

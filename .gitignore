@@ -12,6 +12,7 @@ apps/desktop/.vite/
 
 # Tauri generated schemas
 apps/desktop/src-tauri/gen/schemas/
+apps/installer/gen/schemas/
 
 # Local databases and runtime artifacts
 *.db

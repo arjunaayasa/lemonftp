@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LemonFTP Setup</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="setup-shell">
+      <header class="setup-titlebar" data-tauri-drag-region>
+        <div class="setup-titlebar-left" data-tauri-drag-region>
+          <span class="setup-dot" aria-hidden="true"></span>
+          <span class="setup-caption" data-tauri-drag-region>LemonFTP Setup</span>
+        </div>
+        <div class="setup-window-controls">
+          <button
+            type="button"
+            id="btn-minimize"
+            class="win-btn"
+            title="Minimize"
+            aria-label="Minimize setup window"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M2.5 6h7" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="btn-close"
+            class="win-btn is-close"
+            title="Close"
+            aria-label="Close setup window"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <path d="M3 3l6 6M9 3L3 9" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="setup-main">
+        <!-- View 1: Ready (Claude-style clean hero) -->
+        <section id="view-ready" class="setup-view is-active" aria-label="Install LemonFTP">
+          <div class="hero-block">
+            <div class="logo-frame">
+              <img src="./lemonftp-logo.png" alt="LemonFTP" width="60" height="60" draggable="false" />
+            </div>
+            <div class="hero-title-row">
+              <h1>LemonFTP</h1>
+              <span id="version-pill" class="version-pill font-mono">v0.2.0</span>
+            </div>
+            <p class="hero-subtitle">
+              Desktop SFTP, FTP/FTPS, S3, WebDAV, Code Editor, and BYOK AI workstation.
+            </p>
+          </div>
+
+          <div class="options-accordion">
+            <button
+              type="button"
+              id="btn-toggle-options"
+              class="options-toggle"
+              aria-expanded="false"
+              aria-controls="options-drawer"
+            >
+              <span>Install options</span>
+              <svg class="chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 4.5 6 7.5 9 4.5" />
+              </svg>
+            </button>
+
+            <div id="options-drawer" class="options-drawer" hidden>
+              <div class="path-row">
+                <label for="input-install-dir" class="sr-only">Install directory</label>
+                <input
+                  id="input-install-dir"
+                  type="text"
+                  class="path-input font-mono"
+                  spellcheck="false"
+                />
+                <button type="button" id="btn-browse" class="btn-secondary">Browse</button>
+              </div>
+              <div class="checks-row">
+                <label class="check-label">
+                  <input id="chk-shortcuts" type="checkbox" checked />
+                  <span>Desktop &amp; Start Menu shortcuts</span>
+                </label>
+                <label class="check-label">
+                  <input id="chk-launch" type="checkbox" checked />
+                  <span>Launch when done</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="cta-area">
+            <button type="button" id="btn-install" class="btn-primary">
+              <span id="btn-install-label">Install LemonFTP</span>
+            </button>
+            <p id="ready-footnote" class="footnote">
+              MPL-2.0 Open Source. Installs for current user without admin prompts.
+            </p>
+          </div>
+        </section>
+
+        <!-- View 2: Installing -->
+        <section id="view-installing" class="setup-view" aria-label="Installing LemonFTP">
+          <div class="progress-hero">
+            <div class="logo-frame is-pulsing">
+              <img src="./lemonftp-logo.png" alt="LemonFTP" width="60" height="60" draggable="false" />
+            </div>
+            <h2 id="progress-stage" class="progress-title">Installing LemonFTP...</h2>
+            <p id="progress-detail" class="progress-detail font-mono">Preparing application files</p>
+          </div>
+
+          <div class="progress-wrap">
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" id="progress-bar-role">
+              <div id="progress-fill" class="progress-fill" style="width: 12%"></div>
+            </div>
+            <div class="progress-meta font-mono">
+              <span>Setting up workstation</span>
+              <span id="progress-pct">12%</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- View 3: Complete -->
+        <section id="view-done" class="setup-view" aria-label="Installation complete">
+          <div class="hero-block">
+            <div class="done-badge" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </div>
+            <h2 class="done-title">LemonFTP is ready</h2>
+            <p id="done-path" class="done-path font-mono"></p>
+          </div>
+
+          <div class="done-actions">
+            <button type="button" id="btn-launch" class="btn-primary">Launch LemonFTP</button>
+            <button type="button" id="btn-done-close" class="btn-secondary">Close</button>
+          </div>
+        </section>
+
+        <!-- View 4: Error -->
+        <section id="view-error" class="setup-view" aria-label="Installation error">
+          <div class="hero-block">
+            <h2 class="error-title">Installation could not finish</h2>
+            <p id="error-text" class="error-text font-mono"></p>
+          </div>
+
+          <div class="done-actions">
+            <button type="button" id="btn-retry" class="btn-primary">Try Again</button>
+            <button type="button" id="btn-error-close" class="btn-secondary">Close</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

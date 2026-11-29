@@ -38,6 +38,7 @@ pnpm --dir apps/desktop run test
 pnpm --dir apps/desktop run build
 pnpm --dir apps/desktop run tauri dev
 pnpm --dir apps/desktop run tauri build
+cargo build -p lemonftp-setup --release
 ```
 
 ## Lisensi

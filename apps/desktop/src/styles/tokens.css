@@ -837,6 +837,7 @@
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .breadcrumb-bar {
@@ -1138,7 +1139,7 @@
 }
 
 .ai-drawer {
-  width: 376px;
+  width: clamp(320px, 28vw, 376px);
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -1153,10 +1154,17 @@
   flex: 0 0 auto;
 }
 
+.ai-drawer-header .pane-title-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
 .ai-model-badge {
   display: inline-flex;
   align-items: center;
-  max-width: 120px;
+  max-width: 108px;
+  min-width: 0;
   padding: 1px 6px;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
