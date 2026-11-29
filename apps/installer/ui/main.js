@@ -37,11 +37,61 @@
   let installing = false;
   let installedExecutable = "";
 
+  const BASE_WIDTH = 460;
+  const BASE_HEIGHT = 384;
+
+  async function syncWindowSize() {
+    if (!invoke) return;
+    const titlebar = document.querySelector(".setup-titlebar");
+    const main = document.querySelector(".setup-main");
+    const activeView = document.querySelector(".setup-view.is-active");
+    if (!titlebar || !main || !activeView) return;
+
+    const mainStyle = window.getComputedStyle(main);
+    const padY =
+      parseFloat(mainStyle.paddingTop || "0") +
+      parseFloat(mainStyle.paddingBottom || "0");
+    const viewStyle = window.getComputedStyle(activeView);
+    const gap = parseFloat(viewStyle.rowGap || viewStyle.gap || "0");
+    const children = Array.from(activeView.children).filter((el) => !el.hidden);
+
+    let contentHeight = 0;
+    children.forEach((el, idx) => {
+      const rect = el.getBoundingClientRect();
+      const cs = window.getComputedStyle(el);
+      const mt = parseFloat(cs.marginTop || "0");
+      const mb = parseFloat(cs.marginBottom || "0");
+      contentHeight += rect.height + mt + mb;
+      if (idx > 0) contentHeight += gap;
+    });
+
+    const neededHeight = Math.ceil(
+      titlebar.getBoundingClientRect().height + padY + contentHeight + 8,
+    );
+    const targetHeight = Math.max(BASE_HEIGHT, neededHeight);
+
+    try {
+      await invoke("installer_resize_cmd", {
+        width: BASE_WIDTH,
+        height: targetHeight,
+      });
+    } catch {
+      // Ignore outside Tauri runtime.
+    }
+  }
+
+  function scheduleResize() {
+    window.requestAnimationFrame(() => {
+      void syncWindowSize();
+    });
+  }
+
   function showView(name) {
     Object.entries(views).forEach(([key, el]) => {
       if (!el) return;
       el.classList.toggle("is-active", key === name);
     });
+    scheduleResize();
   }
 
   function updateProgress(percent, stage, detail) {
@@ -72,6 +122,7 @@
     const nextOpen = optionsDrawer.hidden;
     optionsDrawer.hidden = !nextOpen;
     optionsToggle.setAttribute("aria-expanded", String(nextOpen));
+    scheduleResize();
   });
 
   browseBtn?.addEventListener("click", async () => {
@@ -173,6 +224,7 @@
         // Fallback defaults already shown.
       }
     }
+    scheduleResize();
   }
 
   void bootstrap();

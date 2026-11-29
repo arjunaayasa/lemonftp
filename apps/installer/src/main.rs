@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, LogicalSize, Size, WebviewWindow};
 
 #[cfg(has_embedded_payload)]
 const EMBEDDED_NSIS_INSTALLER: &[u8] = include_bytes!(env!("LEMONFTP_PAYLOAD_PATH"));
@@ -237,6 +237,19 @@ async fn installer_run_cmd(
     })
 }
 
+fn clamp_window_dimensions(width: f64, height: f64) -> (f64, f64) {
+    (width.clamp(440.0, 640.0), height.clamp(360.0, 640.0))
+}
+
+#[tauri::command]
+fn installer_resize_cmd(window: WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    let (clamped_w, clamped_h) = clamp_window_dimensions(width, height);
+    window
+        .set_size(Size::Logical(LogicalSize::new(clamped_w, clamped_h)))
+        .map_err(|err| format!("Failed to resize setup window: {err}"))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn installer_launch_app_cmd(executable_path: String) -> Result<(), String> {
     let target = PathBuf::from(&executable_path);
@@ -254,6 +267,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             installer_init_cmd,
             installer_pick_dir_cmd,
+            installer_resize_cmd,
             installer_run_cmd,
             installer_launch_app_cmd,
         ])
@@ -275,5 +289,12 @@ mod tests {
 
         let without_shortcuts = build_nsis_silent_args(r"D:\Apps\LemonFTP", false);
         assert_eq!(without_shortcuts, vec!["/S", "/NS", r"/D=D:\Apps\LemonFTP"]);
+    }
+
+    #[test]
+    fn clamps_installer_window_dimensions_safely() {
+        assert_eq!(clamp_window_dimensions(460.0, 488.0), (460.0, 488.0));
+        assert_eq!(clamp_window_dimensions(200.0, 100.0), (440.0, 360.0));
+        assert_eq!(clamp_window_dimensions(999.0, 999.0), (640.0, 640.0));
     }
 }

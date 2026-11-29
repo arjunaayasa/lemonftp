@@ -137,6 +137,7 @@ input:focus-visible {
   display: none;
   flex-direction: column;
   justify-content: space-between;
+  gap: 12px;
   flex: 1 1 0;
   min-height: 0;
   animation: fade-up 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -144,6 +145,10 @@ input:focus-visible {
 
 .setup-view.is-active {
   display: flex;
+}
+
+.setup-view > * {
+  flex-shrink: 0;
 }
 
 @keyframes fade-up {
