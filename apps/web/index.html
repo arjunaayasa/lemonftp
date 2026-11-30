@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LemonFTP: Open-Source SFTP, FTP/FTPS, S3 &amp; WebDAV Desktop Client</title>
+    <meta
+      name="description"
+      content="Open-source desktop file transfer workstation built in Rust and Tauri v2. SFTP, FTP/FTPS, S3-compatible storage, WebDAV, split code editor, SSH PTY terminal, OS Keychain vault, and BYOK AI Assistant."
+    />
+    <link rel="icon" type="image/png" href="./assets/lemonftp-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="#top" aria-label="LemonFTP home">
+          <img
+            src="./assets/lemonftp-logo.png"
+            alt="LemonFTP"
+            width="28"
+            height="28"
+            fetchpriority="high"
+            decoding="async"
+          />
+          <span class="brand-name">LemonFTP</span>
+          <span class="brand-version font-mono">v0.2.0</span>
+        </a>
+
+        <nav class="primary-nav" aria-label="Primary">
+          <a href="#workbench">Workbench</a>
+          <a href="#protocols">Protocols</a>
+          <a href="#security">Security</a>
+          <a href="#downloads">Downloads</a>
+          <a
+            href="https://github.com/arjunaayasa/lemonftp"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </nav>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            class="btn-secondary theme-toggle"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to light theme"
+          >
+            <span data-theme-label>Light mode</span>
+          </button>
+          <a class="btn-primary header-cta" href="#downloads">Download v0.2.0</a>
+          <button
+            type="button"
+            id="mobile-menu-trigger"
+            class="btn-secondary mobile-menu-btn"
+            aria-expanded="false"
+            aria-controls="mobile-nav-drawer"
+          >
+            Menu
+          </button>
+        </div>
+      </div>
+      <div class="scroll-progress-track" aria-hidden="true">
+        <div id="scroll-progress-bar" class="scroll-progress-bar"></div>
+      </div>
+    </header>
+
+    <div id="mobile-nav-backdrop" class="mobile-backdrop" hidden></div>
+    <aside
+      id="mobile-nav-drawer"
+      class="mobile-drawer"
+      aria-label="Mobile navigation"
+      hidden
+    >
+      <div class="mobile-drawer-head">
+        <span class="brand-name">Navigation</span>
+        <button
+          type="button"
+          id="mobile-menu-close"
+          class="btn-secondary"
+          aria-label="Close navigation menu"
+        >
+          Close
+        </button>
+      </div>
+      <nav class="mobile-nav-list" aria-label="Mobile sections">
+        <a href="#workbench">Workbench preview</a>
+        <a href="#protocols">Protocols &amp; drivers</a>
+        <a href="#security">Security &amp; vault</a>
+        <a href="#downloads">Downloads &amp; packages</a>
+        <a
+          href="https://github.com/arjunaayasa/lemonftp"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub repository</a
+        >
+      </nav>
+      <div class="mobile-drawer-foot">
+        <button
+          type="button"
+          class="btn-secondary"
+          data-theme-toggle
+          aria-pressed="false"
+          aria-label="Switch to light theme"
+        >
+          <span data-theme-label>Light mode</span>
+        </button>
+        <a
+          class="btn-primary"
+          href="https://github.com/arjunaayasa/lemonftp/releases/download/v0.2.0/LemonFTP_0.2.0_Setup.exe"
+        >
+          Download Windows Setup
+        </a>
+      </div>
+    </aside>
+
+    <main id="main-content">
+      <!-- Band 1: Asymmetric Editorial Hero + Live Interactive Mini-Workbench -->
+      <section id="top" class="hero-band">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <h1>Move files across servers without leaving your workbench.</h1>
+            <p class="hero-lead">
+              LemonFTP is an open-source desktop file transfer client written in Rust and Tauri v2.
+              Browse SFTP, FTP/FTPS, S3-compatible buckets, and WebDAV side by side, edit server
+              configs directly, run an SSH PTY shell, and keep every credential inside your OS
+              Keychain.
+            </p>
+
+            <div class="hero-actions">
+              <a
+                class="btn-primary hero-primary-cta"
+                href="https://github.com/arjunaayasa/lemonftp/releases/download/v0.2.0/LemonFTP_0.2.0_Setup.exe"
+              >
+                Download Windows Setup (v0.2.0)
+              </a>
+              <a class="btn-secondary" href="#downloads">SHA-256 &amp; Package Managers</a>
+            </div>
+
+            <dl class="fact-strip font-mono">
+              <div>
+                <dt>License</dt>
+                <dd>MPL-2.0</dd>
+              </div>
+              <div>
+                <dt>Backend</dt>
+                <dd>Rust 1.89+ (unsafe forbid)</dd>
+              </div>
+              <div>
+                <dt>Secrets</dt>
+                <dd>OS Keychain only</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div
+            id="interactive-workbench"
+            class="workbench-frame"
+            aria-label="Interactive LemonFTP workspace preview"
+          >
+            <div id="workbench" class="wb-topbar">
+              <div class="wb-session-meta font-mono">
+                <span class="wb-conn-dot" aria-hidden="true"></span>
+                <span>deploy@files.example.internal</span>
+                <span class="wb-preview-note">Interactive preview</span>
+              </div>
+              <div class="wb-tabs" role="tablist" aria-label="Workbench views">
+                <button
+                  type="button"
+                  role="tab"
+                  class="wb-tab is-active"
+                  data-wb-tab="explorer"
+                  aria-selected="true"
+                >
+                  Explorer
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="wb-tab"
+                  data-wb-tab="editor"
+                  aria-selected="false"
+                >
+                  Split Editor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="wb-tab"
+                  data-wb-tab="ai"
+                  aria-selected="false"
+                >
+                  BYOK AI
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="wb-tab"
+                  data-wb-tab="queue"
+                  aria-selected="false"
+                >
+                  Queue <span id="wb-queue-count" class="wb-count font-mono tabular">2</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Panel 1: Dual-Pane Explorer -->
+            <div class="wb-panel" data-wb-panel="explorer" role="tabpanel">
+              <div class="wb-toolbar">
+                <div class="wb-filter-group">
+                  <label for="wb-filter-input" class="wb-inline-label">Filter</label>
+                  <input
+                    id="wb-filter-input"
+                    type="search"
+                    class="wb-input font-mono"
+                    placeholder="Type filename..."
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="wb-toolbar-btns">
+                  <button
+                    type="button"
+                    id="wb-diff-toggle"
+                    class="btn-quiet is-active"
+                    aria-pressed="true"
+                  >
+                    Diff
+                  </button>
+                  <button type="button" id="wb-queue-upload" class="btn-quiet">
+                    Queue Upload
+                  </button>
+                  <button type="button" id="wb-queue-download" class="btn-quiet">
+                    Queue Download
+                  </button>
+                </div>
+              </div>
+
+              <div class="wb-panes">
+                <div class="wb-pane">
+                  <div class="wb-pane-head">
+                    <span class="wb-pane-title">Local</span>
+                    <span id="wb-local-path" class="wb-path font-mono">C:\workspace\lemonftp</span>
+                    <button
+                      type="button"
+                      id="wb-local-up"
+                      class="btn-quiet wb-up-btn"
+                      aria-label="Go to parent local directory"
+                    >
+                      Up
+                    </button>
+                  </div>
+                  <div id="wb-local-list" class="wb-list" aria-label="Local files"></div>
+                </div>
+
+                <div class="wb-pane">
+                  <div class="wb-pane-head">
+                    <span class="wb-pane-title">Remote</span>
+                    <span id="wb-remote-path" class="wb-path font-mono">/srv/lemonftp</span>
+                    <button
+                      type="button"
+                      id="wb-remote-up"
+                      class="btn-quiet wb-up-btn"
+                      aria-label="Go to parent remote directory"
+                    >
+                      Up
+                    </button>
+                  </div>
+                  <div id="wb-remote-list" class="wb-list" aria-label="Remote files"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 2: Built-In Split Code Editor -->
+            <div class="wb-panel" data-wb-panel="editor" role="tabpanel" hidden>
+              <div class="wb-editor-bar">
+                <label for="wb-editor-textarea" class="font-mono wb-editor-file">
+                  /srv/lemonftp/nginx.conf
+                </label>
+                <span id="wb-editor-state" class="wb-editor-state"></span>
+                <div class="wb-toolbar-btns">
+                  <button type="button" id="wb-editor-reset" class="btn-quiet">Reset</button>
+                  <button type="button" id="wb-editor-save" class="btn-primary wb-save-btn">
+                    Save &amp; Upload
+                  </button>
+                </div>
+              </div>
+              <div class="wb-editor-shell">
+                <pre id="wb-editor-lines" class="wb-editor-lines font-mono tabular" aria-hidden="true"></pre>
+                <textarea
+                  id="wb-editor-textarea"
+                  class="wb-editor-textarea font-mono"
+                  spellcheck="false"
+                  rows="10"
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- Panel 3: BYOK AI Assistant with clickable path jump & approval -->
+            <div class="wb-panel" data-wb-panel="ai" role="tabpanel" hidden>
+              <div class="wb-ai-wrap">
+                <div class="wb-ai-msg is-user">
+                  <span class="wb-ai-author">You</span>
+                  <p>Find the v0.2.0 Windows setup file and update nginx.conf listen port to 8443.</p>
+                </div>
+
+                <div class="wb-ai-msg">
+                  <span class="wb-ai-author">BYOK Assistant (OpenAI / Anthropic / Gemini / Ollama)</span>
+                  <p>
+                    Click any path below to jump straight to that folder and highlight the file in
+                    the Explorer tab:
+                  </p>
+                  <ul class="wb-ai-paths">
+                    <li>
+                      <button
+                        type="button"
+                        class="wb-path-jump font-mono"
+                        data-ai-jump
+                        data-ai-scope="remote"
+                        data-ai-dir="/srv/lemonftp/releases"
+                        data-ai-file="LemonFTP_0.2.0_Setup.exe"
+                      >
+                        /srv/lemonftp/releases/LemonFTP_0.2.0_Setup.exe
+                      </button>
+                      <span>Remote release artifact</span>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        class="wb-path-jump font-mono"
+                        data-ai-jump
+                        data-ai-scope="local"
+                        data-ai-dir="C:\workspace\lemonftp"
+                        data-ai-file="Cargo.toml"
+                      >
+                        C:\workspace\lemonftp\Cargo.toml
+                      </button>
+                      <span>Local workspace manifest</span>
+                    </li>
+                  </ul>
+
+                  <div class="wb-approval-box">
+                    <div class="wb-approval-head">
+                      <span class="wb-kind font-mono">EDIT</span>
+                      <strong>Confirm action: patch_remote_file</strong>
+                    </div>
+                    <code class="font-mono wb-diff-preview">- listen 443 ssl http2;&#10;+ listen 8443 ssl http2;</code>
+                    <p id="wb-ai-approval-status" class="wb-approval-status" aria-live="polite"></p>
+                    <div id="wb-ai-approval-actions" class="wb-toolbar-btns">
+                      <button type="button" id="wb-ai-approve" class="btn-primary wb-save-btn">
+                        Run Action
+                      </button>
+                      <button type="button" id="wb-ai-reject" class="btn-secondary">
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 4: SQLite Transfer Queue -->
+            <div class="wb-panel" data-wb-panel="queue" role="tabpanel" hidden>
+              <div class="wb-toolbar">
+                <span class="wb-inline-label">Per-site workers: 2 concurrent (SQLite WAL)</span>
+                <div class="wb-toolbar-btns">
+                  <button type="button" id="wb-queue-pause" class="btn-quiet">Pause Queue</button>
+                  <button type="button" id="wb-queue-clear" class="btn-quiet">
+                    Clear Completed
+                  </button>
+                </div>
+              </div>
+              <div id="wb-queue-list" class="wb-queue-list"></div>
+            </div>
+
+            <div class="wb-statusbar font-mono" role="status" aria-live="polite">
+              <span id="wb-status-text"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 2: Full-Width Protocol Specification Ledger -->
+      <section id="protocols" class="ledger-band">
+        <div class="container">
+          <div class="section-intro-row">
+            <h2>Four protocols behind one Rust trait.</h2>
+            <p>
+              The explorer, transfer queue, directory diff, and code editor talk to a single async
+              <code>RemoteFileSystem</code> interface. Switching from SFTP to S3 or WebDAV keeps
+              the exact same shortcuts and conflict handling.
+            </p>
+          </div>
+
+          <div class="proto-ledger">
+            <div class="proto-tabs-wrap">
+              <div
+                id="protocol-tabs"
+                class="proto-tabs"
+                role="tablist"
+                aria-label="Supported transfer protocols"
+              ></div>
+              <div id="proto-tab-indicator" class="proto-tab-indicator" aria-hidden="true"></div>
+            </div>
+            <div id="protocol-detail" class="proto-detail" role="tabpanel" tabindex="0"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 3: Asymmetric Sticky Architectural Split -->
+      <section id="security" class="security-band">
+        <div class="container security-grid">
+          <div class="security-sticky">
+            <h2>Credentials stay in your OS Keychain. Transfers stay in Rust.</h2>
+            <p>
+              LemonFTP stores connection profiles in a local SQLite database without a single
+              password column. Secrets live in Windows Credential Manager, macOS Keychain, or Linux
+              Secret Service, and every Rust crate compiles with
+              <code>unsafe_code = "forbid"</code>.
+            </p>
+            <button type="button" id="open-schema-modal" class="btn-secondary">
+              Inspect Crate Map &amp; SQLite Schema
+            </button>
+          </div>
+
+          <div class="security-ledger">
+            <article class="sec-row">
+              <h3>OS Keychain Secret Isolation</h3>
+              <p>
+                Passwords, SSH key passphrases, S3 secret access keys, WebDAV credentials, and BYOK
+                AI API keys are written through the <code>keyring</code> crate. Nothing sensitive is
+                ever serialized to plaintext JSON or SQLite.
+              </p>
+            </article>
+
+            <article class="sec-row">
+              <h3>Encrypted Vault Backup (.lemonvault.json)</h3>
+              <p>
+                Moving machines requires no third-party sync account. Export all sites and secrets
+                to a portable file encrypted with <code>Argon2id</code> key derivation and
+                <code>XChaCha20-Poly1305</code> authenticated encryption.
+              </p>
+            </article>
+
+            <article class="sec-row">
+              <h3>FileZilla XML Migration</h3>
+              <p>
+                Import an existing <code>sitemanager.xml</code> directly from the sidebar. LemonFTP
+                parses host profiles and moves stored credentials straight into your OS Keychain.
+              </p>
+            </article>
+
+            <article class="sec-row">
+              <h3>Strict Host Verification &amp; Log Redaction</h3>
+              <p>
+                First-time SFTP servers display a SHA-256 fingerprint prompt before connecting, and
+                changed keys block the session. Protocol logs automatically redact outbound
+                <code>PASS</code> lines and private key material.
+              </p>
+            </article>
+
+            <article class="sec-row">
+              <h3>BYOK AI With Explicit Guardrails</h3>
+              <p>
+                Bring your own OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, or local
+                Ollama endpoint. Each server tab keeps an isolated conversation, and file mutations
+                require confirmation unless you explicitly toggle Auto-run.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 4: Download Shelf, Package Managers & Live Release Verifier -->
+      <section id="downloads" class="downloads-band">
+        <div class="container">
+          <div class="downloads-header">
+            <div>
+              <h2>Download LemonFTP v0.2.0</h2>
+              <p>
+                Open-source MPL-2.0 builds for Windows x64, plus Scoop, WinGet, Docker web preview,
+                and source build commands for Windows, macOS, and Linux.
+              </p>
+            </div>
+            <div class="release-status-bar">
+              <span
+                id="release-sync-status"
+                class="release-status-text font-mono"
+                role="status"
+                aria-live="polite"
+                data-state="loading"
+              >
+                Checking latest GitHub Release metadata...
+              </span>
+              <button type="button" id="release-refresh-btn" class="btn-quiet">Refresh</button>
+            </div>
+          </div>
+
+          <div id="release-asset-list" class="asset-list" aria-label="Release installers"></div>
+
+          <div class="pkg-box">
+            <div class="pkg-head">
+              <h3>Install via Package Manager or Source</h3>
+              <div id="pkg-tabs" class="pkg-tabs" role="tablist" aria-label="Install methods"></div>
+            </div>
+            <div class="pkg-cmd-bar">
+              <pre id="pkg-command-text" class="pkg-cmd font-mono"></pre>
+              <button type="button" id="pkg-copy-btn" class="btn-secondary pkg-copy-btn">
+                Copy command
+              </button>
+            </div>
+            <p id="pkg-command-hint" class="pkg-hint"></p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img
+            src="./assets/lemonftp-logo.png"
+            alt=""
+            width="22"
+            height="22"
+            loading="lazy"
+            decoding="async"
+          />
+          <span>LemonFTP v0.2.0. MPL-2.0 Open Source, built by Arjuna Ayasa Putra.</span>
+        </div>
+
+        <nav class="footer-links" aria-label="Footer">
+          <a
+            href="https://github.com/arjunaayasa/lemonftp"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+          <a
+            href="https://github.com/arjunaayasa/lemonftp/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Releases</a
+          >
+          <a
+            href="https://github.com/arjunaayasa/lemonftp/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Changelog</a
+          >
+          <a
+            href="https://github.com/arjunaayasa/lemonftp/blob/main/ARCHITECTURE.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Architecture</a
+          >
+          <a
+            href="https://github.com/arjunaayasa/lemonftp/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+            >MPL-2.0 License</a
+          >
+          <a
+            href="https://github.com/arjunaayasa/lemonftp/issues"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Issues</a
+          >
+        </nav>
+      </div>
+    </footer>
+
+    <!-- Modal: Workspace Crate Map & SQLite Schema (glass blur used on this single overlay only) -->
+    <div
+      id="schema-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="schema-modal-title"
+      hidden
+    >
+      <div class="modal-dialog">
+        <div class="modal-head">
+          <h2 id="schema-modal-title">Workspace Crates &amp; SQLite Schema</h2>
+          <button
+            type="button"
+            id="close-schema-modal"
+            class="btn-secondary"
+            aria-label="Close architecture modal"
+          >
+            Close
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="modal-table-wrap">
+            <table class="schema-table">
+              <thead>
+                <tr>
+                  <th>Crate / App</th>
+                  <th>Responsibility</th>
+                </tr>
+              </thead>
+              <tbody id="schema-crates-body"></tbody>
+            </table>
+          </div>
+          <h3>Core SQLite Tables (Zero Plaintext Secrets)</h3>
+          <pre id="schema-sql-code" class="schema-sql font-mono"></pre>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

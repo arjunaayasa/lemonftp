@@ -1,0 +1,11 @@
+{
+  "name": "@lemonftp/web",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Official LemonFTP website written in pure JavaScript, HTML, and CSS",
+  "scripts": {
+    "dev": "node serve.mjs",
+    "start": "node serve.mjs"
+  }
+}
